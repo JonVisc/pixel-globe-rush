@@ -13,6 +13,10 @@ npm run dev
 
 Open http://localhost:3000. To run a production build, use `npm run build` followed by `npm start`. The project also provides `npm run lint` and `npm run typecheck`.
 
+## Tests
+
+Run `npm test` for the TypeScript tests in `tests/`. They cover the shared grid, click and drag detection, camera easing, location lookups, and Wikipedia links. The place API tests mock the geocoder, so they run without credentials or network access.
+
 ## Explore
 
 - Both views fill the viewport. Selecting a pixel opens a details panel and centers the pixel in the open space. Close the panel with its close button or Escape.

@@ -6,7 +6,7 @@ import { useCameraTransition } from "@/lib/camera-transition";
 import { drawLand, loadLand } from "@/lib/land";
 import { cellFromIndex, COLUMNS, project, projectedToCell, ROWS, WORLD_WIDTH_KM, WORLD_HEIGHT_KM, wrapUnit } from "@/lib/pixel-grid";
 import type { PixelCell } from "@/lib/pixel-grid";
-import { CLICK_DRAG_THRESHOLD_PX } from "@/lib/pixel-gesture";
+import { isPixelDrag, pointerTravel } from "@/lib/pixel-gesture";
 import { logPixelInteraction } from "@/lib/pixel-logging";
 
 type Props = { selected: PixelCell | null; onSelect: (cell: PixelCell) => void; offset: [number, number] };
@@ -195,8 +195,8 @@ export default function EqualAreaMap({ selected, onSelect, offset }: Props) {
     if (!start || start.id !== event.pointerId) return;
     const dx = event.clientX - start.x;
     const dy = event.clientY - start.y;
-    start.movement = Math.max(start.movement, Math.hypot(dx, dy));
-    if (start.movement <= CLICK_DRAG_THRESHOLD_PX || start.view.zoom === 1) return;
+    start.movement = pointerTravel(start.movement, dx, dy);
+    if (!isPixelDrag(start.movement) || start.view.zoom === 1) return;
     const { width, height } = event.currentTarget.getBoundingClientRect();
     const { x, y, zoom } = start.view;
     const { worldWidth, worldHeight } = worldSize(width, height, zoom);
@@ -215,8 +215,8 @@ export default function EqualAreaMap({ selected, onSelect, offset }: Props) {
       return;
     }
     drag.current = null;
-    const movementPx = Math.max(start.movement, Math.hypot(event.clientX - start.x, event.clientY - start.y));
-    if (movementPx > CLICK_DRAG_THRESHOLD_PX) {
+    const movementPx = pointerTravel(start.movement, event.clientX - start.x, event.clientY - start.y);
+    if (isPixelDrag(movementPx)) {
       logPixelInteraction("map", "click ignored", { ...release, reason: "drag", startX: start.x, startY: start.y, movementPx });
       return;
     }

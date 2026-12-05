@@ -2,6 +2,11 @@ import { useCallback, useEffect, useRef } from "react";
 
 const DURATION_MS = 420;
 
+export function cameraProgress(elapsedMs: number) {
+  const progress = Math.max(0, Math.min(1, elapsedMs / DURATION_MS));
+  return progress < 0.5 ? 4 * progress ** 3 : 1 - (-2 * progress + 2) ** 3 / 2;
+}
+
 export function useCameraTransition() {
   const frame = useRef<number | undefined>(undefined);
   const stop = useCallback(() => {
@@ -20,10 +25,9 @@ export function useCameraTransition() {
 
     const started = performance.now();
     function step(now: number) {
-      const progress = Math.max(0, Math.min(1, (now - started) / DURATION_MS));
-      frame.current = progress < 1 ? requestAnimationFrame(step) : undefined;
-      const eased = progress < 0.5 ? 4 * progress ** 3 : 1 - (-2 * progress + 2) ** 3 / 2;
-      update(eased);
+      const elapsed = now - started;
+      frame.current = elapsed < DURATION_MS ? requestAnimationFrame(step) : undefined;
+      update(cameraProgress(elapsed));
     }
     frame.current = requestAnimationFrame(step);
   }, [stop]);

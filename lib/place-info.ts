@@ -9,3 +9,13 @@ export type PlaceInfo = {
   neighborhood?: string;
   nearby?: string;
 };
+
+export function wikipediaLocalityLink(place: PlaceInfo | undefined) {
+  if (!place) return;
+  const name = place.neighborhood || place.locality || place.nearby;
+  if (!name) return;
+
+  const parts = [place.neighborhood, place.locality || place.nearby, place.region].filter(Boolean);
+  const query = [...new Set(parts)].join(", ");
+  return { name, href: `https://en.wikipedia.org/wiki/Special:Search?search=${encodeURIComponent(query)}` };
+}

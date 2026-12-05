@@ -9,6 +9,7 @@ import { useCameraTransition } from "@/lib/camera-transition";
 import { CELL_AREA_KM2, LAND_EQUIVALENT_CELLS } from "@/lib/pixel-grid";
 import type { PixelCell } from "@/lib/pixel-grid";
 import { logPixelInteraction } from "@/lib/pixel-logging";
+import { wikipediaLocalityLink } from "@/lib/place-info";
 import type { PlaceInfo } from "@/lib/place-info";
 
 const PixelGlobe = dynamic(() => import("@/components/PixelGlobe"), {
@@ -123,8 +124,7 @@ export default function Home() {
   const place = result?.place;
   const title = place?.neighborhood || place?.locality || (place?.nearby && `Near ${place.nearby}`) ||
     place?.region || place?.country || (place?.surface === "water" ? "Water" : "Selected pixel");
-  const wikipediaPlace = place?.neighborhood || place?.locality || place?.nearby;
-  const wikipediaQuery = [...new Set([place?.neighborhood, place?.locality || place?.nearby, place?.region].filter(Boolean))].join(", ");
+  const wikipedia = wikipediaLocalityLink(place);
   const complete = Boolean(result);
 
   return (
@@ -189,9 +189,9 @@ export default function Home() {
                 <p className="summary">The center of this pixel falls outside the land shown in the atlas’s global coastline data.</p>
               )}
               <div className="place-links">
-                {wikipediaPlace && (
-                  <a href={`https://en.wikipedia.org/wiki/Special:Search?search=${encodeURIComponent(wikipediaQuery)}`}
-                    target="_blank" rel="noreferrer">Find {wikipediaPlace} on Wikipedia ↗</a>
+                {wikipedia && (
+                  <a href={wikipedia.href}
+                    target="_blank" rel="noreferrer">Find {wikipedia.name} on Wikipedia ↗</a>
                 )}
                 <a href={`https://www.openstreetmap.org/?mlat=${selected.lat}&mlon=${selected.lon}#map=10/${selected.lat}/${selected.lon}`}
                   target="_blank" rel="noreferrer">Open this pixel on OpenStreetMap ↗</a>

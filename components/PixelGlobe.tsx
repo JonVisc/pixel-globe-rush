@@ -8,7 +8,7 @@ import { useCameraTransition } from "@/lib/camera-transition";
 import { createGlobeSurface } from "@/lib/globe-grid";
 import { coordinateToCell, wrapUnit } from "@/lib/pixel-grid";
 import type { PixelCell } from "@/lib/pixel-grid";
-import { CLICK_DRAG_THRESHOLD_PX } from "@/lib/pixel-gesture";
+import { isPixelDrag, pointerTravel } from "@/lib/pixel-gesture";
 import { logPixelInteraction } from "@/lib/pixel-logging";
 import { loadLand } from "@/lib/land";
 
@@ -137,7 +137,7 @@ export default function PixelGlobe({ onSelect, selected, offset }: Props) {
   function trackDrag(event: PointerEvent<HTMLDivElement>) {
     const start = pointer.current;
     if (start?.id === event.pointerId) {
-      start.movement = Math.max(start.movement, Math.hypot(event.clientX - start.x, event.clientY - start.y));
+      start.movement = pointerTravel(start.movement, event.clientX - start.x, event.clientY - start.y);
     }
   }
 
@@ -151,7 +151,7 @@ export default function PixelGlobe({ onSelect, selected, offset }: Props) {
       return;
     }
     pointer.current = null;
-    if (start.movement > CLICK_DRAG_THRESHOLD_PX) {
+    if (isPixelDrag(start.movement)) {
       logPixelInteraction("globe", "click ignored", { ...release, reason: "drag", startX: start.x, startY: start.y, movementPx: start.movement });
       return;
     }
