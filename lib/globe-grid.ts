@@ -1,0 +1,149 @@
+import { CanvasTexture, LinearFilter, MeshPhongMaterial, SRGBColorSpace } from "three";
+import { drawLand } from "@/lib/land";
+import type { loadLand } from "@/lib/land";
+import { COLUMNS, ROWS, wrapUnit } from "@/lib/pixel-grid";
+
+type Direction = { x: number; y: number; z: number };
+type Land = Awaited<ReturnType<typeof loadLand>>;
+
+function coastlineTexture(width: number, height: number) {
+  const canvas = document.createElement("canvas");
+  canvas.width = width;
+  canvas.height = height;
+  const context = canvas.getContext("2d");
+  if (!context) throw new Error("Coastline canvas is unavailable.");
+  const texture = new CanvasTexture(canvas);
+  texture.colorSpace = SRGBColorSpace;
+  return { context, texture };
+}
+
+function paintCoastlines(context: CanvasRenderingContext2D, land: Land, x: number, y: number, width: number, height: number) {
+  const { width: pixelsWide, height: pixelsHigh } = context.canvas;
+  context.resetTransform();
+  context.fillStyle = "#092543";
+  context.fillRect(0, 0, pixelsWide, pixelsHigh);
+  context.fillStyle = "#285d78";
+  context.strokeStyle = "#5fa6bf";
+  context.lineWidth = 1;
+
+  const worldWidth = pixelsWide / width;
+  const worldHeight = pixelsHigh / height;
+  for (const offset of [-1, 0, 1]) {
+    if (offset >= x + width || offset + 1 <= x) continue;
+    context.setTransform(1, 0, 0, 1, (offset - x) * worldWidth, -y * worldHeight);
+    drawLand(context, land, worldWidth, worldHeight, (lat) => (90 - lat) / 180);
+  }
+}
+
+export function createGlobeSurface(land: Land) {
+  const overview = coastlineTexture(2048, 1024);
+  paintCoastlines(overview.context, land, 0, 0, 1, 1);
+  const detail = coastlineTexture(1536, 1536);
+  detail.texture.flipY = false;
+  detail.texture.generateMipmaps = false;
+  detail.texture.minFilter = LinearFilter;
+  const material = new MeshPhongMaterial({ map: overview.texture });
+  const selectedCell = { value: { x: -1, y: -1 } };
+  const selectedDirection = { value: { x: 0, y: 0, z: 0 } };
+  const coastBounds = { value: { x: 0, y: 0, z: 1, w: 1 } };
+  const coastDetail = { value: 0 };
+
+  material.onBeforeCompile = (shader) => {
+    shader.uniforms.selectedCell = selectedCell;
+    shader.uniforms.selectedDirection = selectedDirection;
+    shader.uniforms.coastMap = { value: detail.texture };
+    shader.uniforms.coastBounds = coastBounds;
+    shader.uniforms.coastDetail = coastDetail;
+    shader.vertexShader = shader.vertexShader
+      .replace("#include <common>", "#include <common>\nvarying vec3 gridPosition;")
+      .replace("#include <begin_vertex>", `#include <begin_vertex>
+        gridPosition = (modelMatrix * vec4(position, 1.0)).xyz;`);
+
+    shader.fragmentShader = shader.fragmentShader
+      .replace("#include <common>", `#include <common>
+        varying vec3 gridPosition;
+        uniform vec2 selectedCell;
+        uniform vec3 selectedDirection;
+        uniform sampler2D coastMap;
+        uniform vec4 coastBounds;
+        uniform float coastDetail;
+
+        float gridLines(vec2 cell, vec2 pixel, float stepSize) {
+          vec2 edge = abs(fract(cell / stepSize - 0.5) - 0.5) * stepSize / pixel;
+          vec2 visible = 1.0 - smoothstep(vec2(stepSize / 8.0), vec2(stepSize / 3.0), pixel);
+          vec2 line = (1.0 - smoothstep(vec2(0.15), vec2(1.0), edge)) * visible;
+          return max(line.x, line.y);
+        }`)
+      .replace("#include <map_fragment>", `
+        #include <map_fragment>
+        // Match the shared equal-area projection on the sphere's surface.
+        vec3 direction = normalize(gridPosition);
+        float longitude = atan(direction.x, direction.z);
+        float worldX = fract(longitude / (2.0 * PI) + 0.5);
+        float worldY = acos(clamp(direction.y, -1.0, 1.0)) / PI;
+        vec2 coastUV = vec2(fract(worldX - coastBounds.x), worldY - coastBounds.y) / coastBounds.zw;
+        vec2 coastEdge = min(coastUV, 1.0 - coastUV);
+        float detailBlend = coastDetail * smoothstep(0.0, 0.12, min(coastEdge.x, coastEdge.y));
+        diffuseColor.rgb = mix(diffuseColor.rgb, texture2D(coastMap, coastUV).rgb, detailBlend);`)
+      .replace("#include <opaque_fragment>", `
+        vec2 cell = vec2(
+          worldX * ${COLUMNS}.0,
+          clamp((1.0 - direction.y) * 0.5 * ${ROWS}.0, 0.0, ${ROWS}.0 - 0.0001)
+        );
+        // Measure longitude on the branch that is continuous across this fragment.
+        float primeMeridianWidth = fwidth(longitude);
+        float antimeridianWidth = fwidth(atan(-direction.x, -direction.z));
+        vec2 pixel = max(vec2(
+          (direction.z >= 0.0 ? primeMeridianWidth : antimeridianWidth) * ${COLUMNS}.0 / (2.0 * PI),
+          fwidth(direction.y) * 0.5 * ${ROWS}.0
+        ), vec2(0.00001));
+
+        float grid = max(gridLines(cell, pixel, 64.0) * 0.22, gridLines(cell, pixel, 8.0) * 0.28);
+        grid = max(grid, gridLines(cell, pixel, 1.0) * 0.48);
+        outgoingLight = mix(outgoingLight, vec3(0.36, 0.67, 0.79), grid);
+
+        float angularPixel = max(length(dFdx(direction)), length(dFdy(direction)));
+        float distanceToSelection = distance(direction, selectedDirection) / max(angularPixel, 0.00001);
+        float marker = 1.0 - smoothstep(3.5, 4.5, distanceToSelection);
+        float cellDetail = 1.0 - smoothstep(0.075, 0.2, max(pixel.x, pixel.y));
+        vec2 edge = min(fract(cell), 1.0 - fract(cell)) / pixel;
+        float border = 1.0 - smoothstep(0.0, 1.25, min(edge.x, edge.y));
+        float highlight = all(equal(floor(cell), selectedCell)) ? mix(0.26, 0.95, border) : 0.0;
+        outgoingLight = mix(outgoingLight, vec3(1.0, 0.77, 0.31), mix(marker, highlight, cellDetail));
+        #include <opaque_fragment>`);
+  };
+  return {
+    material,
+    select(col: number, row: number, direction: Direction) {
+      selectedCell.value = { x: col, y: row };
+      selectedDirection.value = direction;
+    },
+    updateCoastlines(lat: number, lng: number, altitude: number, aspect: number) {
+      coastDetail.value = Math.max(0, Math.min(1, (0.2 - altitude) / 0.12));
+      if (coastDetail.value === 0) return;
+
+      const x = wrapUnit((lng + 180) / 360);
+      const y = (90 - lat) / 180;
+      const cosLat = Math.max(0.08, Math.cos(lat * Math.PI / 180));
+      // Paint a patch larger than the viewport and reuse it as the user pans.
+      const width = Math.min(1, 2 ** Math.ceil(Math.log2(altitude * 0.55 * Math.max(1, aspect) / cosLat)));
+      const height = 2 ** Math.ceil(Math.log2(altitude * 0.8));
+      const bounds = coastBounds.value;
+      const offsetX = wrapUnit(x - bounds.x);
+      const offsetY = y - bounds.y;
+      if (bounds.z === width && bounds.w === height &&
+          (width === 1 || Math.abs(offsetX / width - 0.5) < 0.2) && Math.abs(offsetY / height - 0.5) < 0.2) return;
+
+      const left = width === 1 ? 0 : x - width / 2;
+      const top = y - height / 2;
+      paintCoastlines(detail.context, land, left, top, width, height);
+      detail.texture.needsUpdate = true;
+      coastBounds.value = { x: left, y: top, z: width, w: height };
+    },
+    dispose() {
+      material.dispose();
+      overview.texture.dispose();
+      detail.texture.dispose();
+    }
+  };
+}

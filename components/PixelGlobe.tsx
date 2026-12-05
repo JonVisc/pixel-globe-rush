@@ -1,0 +1,214 @@
+"use client";
+
+import Globe from "react-globe.gl";
+import type { GlobeMethods, GlobeProps } from "react-globe.gl";
+import { useCallback, useEffect, useLayoutEffect, useRef, useState } from "react";
+import type { PointerEvent } from "react";
+import { useCameraTransition } from "@/lib/camera-transition";
+import { createGlobeSurface } from "@/lib/globe-grid";
+import { coordinateToCell, wrapUnit } from "@/lib/pixel-grid";
+import type { PixelCell } from "@/lib/pixel-grid";
+import { CLICK_DRAG_THRESHOLD_PX } from "@/lib/pixel-gesture";
+import { logPixelInteraction } from "@/lib/pixel-logging";
+import { loadLand } from "@/lib/land";
+
+type Props = { onSelect: (cell: PixelCell) => void; selected: PixelCell | null; offset: [number, number] };
+const HOME_VIEW = { lat: 18, lng: -25 };
+
+export default function PixelGlobe({ onSelect, selected, offset }: Props) {
+  const globeRef = useRef<GlobeMethods | undefined>(undefined);
+  const container = useRef<HTMLDivElement>(null);
+  const lastOverviewAltitude = useRef<number | undefined>(undefined);
+  const pointer = useRef<{ id: number; x: number; y: number; movement: number } | null>(null);
+  const { start: animateCamera, stop: stopCamera } = useCameraTransition();
+  const [dimensions, setDimensions] = useState({ width: 0, height: 0 });
+  const [ready, setReady] = useState(false);
+  const [surface, setSurface] = useState<ReturnType<typeof createGlobeSurface>>();
+  const [failure, setFailure] = useState("");
+  const selectedId = selected?.id;
+  const selectedLat = selected?.lat;
+  const selectedLon = selected?.lon;
+  const selectedCol = selected?.col;
+  const selectedRow = selected?.row;
+  const aspect = dimensions.width / Math.max(1, dimensions.height);
+  // Fit the default 50° perspective camera to the narrower viewport dimension.
+  const overviewAltitude = Math.hypot(1, 1 / (Math.min(0.86, 0.9 * Math.max(aspect, 0.01)) * Math.tan(25 * Math.PI / 180))) - 1;
+
+  const centerGlobe = useCallback((lat: number, lng: number) => {
+    const globe = globeRef.current;
+    if (!globe) return;
+    const from = globe.pointOfView();
+    const longitudeDelta = (wrapUnit((lng - from.lng) / 360 + 0.5) - 0.5) * 360;
+    const altitude = Math.min(from.altitude, overviewAltitude);
+    animateCamera((progress) => {
+      globe.pointOfView({
+        lat: from.lat + (lat - from.lat) * progress,
+        lng: from.lng + longitudeDelta * progress,
+        altitude: from.altitude + (altitude - from.altitude) * progress
+      });
+    });
+  }, [animateCamera, overviewAltitude]);
+
+  useEffect(() => {
+    const element = container.current;
+    if (!element) return;
+    const probe = document.createElement("canvas");
+    const context = probe.getContext("webgl2");
+    if (!context) {
+      setFailure("The 3D globe requires WebGL 2. Switch to the equal-area map to explore.");
+      return;
+    }
+    context.getExtension("WEBGL_lose_context")?.loseContext();
+    const observer = new ResizeObserver(([entry]) => {
+      setDimensions({
+        width: Math.floor(entry.contentRect.width),
+        height: Math.floor(entry.contentRect.height)
+      });
+    });
+    observer.observe(element);
+    let active = true;
+    let globeSurface: ReturnType<typeof createGlobeSurface> | undefined;
+    loadLand().then((land) => {
+      if (!active) return;
+      globeSurface = createGlobeSurface(land);
+      setSurface(globeSurface);
+    })
+      .catch(() => {
+        if (active) setFailure("The globe coastlines could not load. Try the equal-area map.");
+      });
+    return () => {
+      active = false;
+      observer.disconnect();
+      globeSurface?.dispose();
+    };
+  }, []);
+
+  const onGlobeReady = useCallback(() => {
+    setReady(true);
+  }, []);
+
+  const updateView: NonNullable<GlobeProps["onZoom"]> = useCallback(({ lat, lng, altitude }) => {
+    const globe = globeRef.current;
+    if (!globe || dimensions.height === 0) return;
+    // Leave neighboring cells in view. High latitudes need more zoom to resolve columns.
+    const minAltitude = 0.025 * Math.max(0.15, Math.cos(lat * Math.PI / 180));
+    globe.controls().minDistance = globe.getGlobeRadius() * (1 + minAltitude);
+    surface?.updateCoastlines(lat, lng, altitude, (dimensions.width + 2 * Math.abs(offset[0])) / dimensions.height);
+  }, [dimensions, offset, surface]);
+
+  useLayoutEffect(() => {
+    const globe = globeRef.current;
+    if (!ready || !globe || !surface) return;
+    const previousOverview = lastOverviewAltitude.current;
+    const currentView = globe.pointOfView();
+    if (previousOverview === undefined) {
+      globe.pointOfView({ ...HOME_VIEW, altitude: overviewAltitude }, 0);
+    } else if (overviewAltitude !== previousOverview && Math.abs(currentView.altitude - previousOverview) < 0.01) {
+      globe.pointOfView({ ...currentView, altitude: overviewAltitude }, 0);
+    }
+    lastOverviewAltitude.current = overviewAltitude;
+
+    if (selectedLat !== undefined && selectedLon !== undefined && selectedCol !== undefined && selectedRow !== undefined) {
+      const { x, y, z } = globe.getCoords(selectedLat, selectedLon);
+      const radius = globe.getGlobeRadius();
+      surface.select(selectedCol, selectedRow, { x: x / radius, y: y / radius, z: z / radius });
+      centerGlobe(selectedLat, selectedLon);
+    } else {
+      stopCamera();
+      surface.select(-1, -1, { x: 0, y: 0, z: 0 });
+    }
+  }, [centerGlobe, ready, selectedLat, selectedLon, selectedCol, selectedRow, stopCamera, surface, overviewAltitude]);
+
+  useEffect(() => {
+    if (ready && globeRef.current) updateView(globeRef.current.pointOfView());
+  }, [ready, updateView]);
+
+  function beginPointer(event: PointerEvent<HTMLDivElement>) {
+    const globe = globeRef.current;
+    if (!event.isPrimary) {
+      pointer.current = null;
+      return;
+    }
+    if (event.button !== 0 || !ready || !globe || event.target !== globe.renderer().domElement) return;
+    stopCamera();
+    pointer.current = { id: event.pointerId, x: event.clientX, y: event.clientY, movement: 0 };
+  }
+
+  function trackDrag(event: PointerEvent<HTMLDivElement>) {
+    const start = pointer.current;
+    if (start?.id === event.pointerId) {
+      start.movement = Math.max(start.movement, Math.hypot(event.clientX - start.x, event.clientY - start.y));
+    }
+  }
+
+  function selectAtPointer(event: PointerEvent<HTMLDivElement>) {
+    trackDrag(event);
+    const start = pointer.current;
+    const globe = globeRef.current;
+    const release = { pointerId: event.pointerId, time: event.timeStamp };
+    if (!ready || !globe || start?.id !== event.pointerId) {
+      logPixelInteraction("globe", "click ignored", { ...release, reason: ready && globe ? "no matching press" : "globe not ready" });
+      return;
+    }
+    pointer.current = null;
+    if (start.movement > CLICK_DRAG_THRESHOLD_PX) {
+      logPixelInteraction("globe", "click ignored", { ...release, reason: "drag", startX: start.x, startY: start.y, movementPx: start.movement });
+      return;
+    }
+    const bounds = globe.renderer().domElement.getBoundingClientRect();
+    const x = event.clientX - bounds.left;
+    const y = event.clientY - bounds.top;
+    const hitTest = { ...release, canvasX: x, canvasY: y, offset, movementPx: start.movement };
+    if (x < 0 || x >= bounds.width || y < 0 || y >= bounds.height) {
+      logPixelInteraction("globe", "click ignored", { ...hitTest, reason: "outside canvas" });
+      return;
+    }
+
+    // Cast at release instead of using the previous frame's hover intersection.
+    const coordinates = globe.toGlobeCoords(x, y);
+    if (!coordinates) {
+      logPixelInteraction("globe", "click ignored", { ...hitTest, reason: "ray missed globe" });
+      return;
+    }
+    const cell = coordinateToCell(coordinates.lat, coordinates.lng);
+    logPixelInteraction("globe", "click resolved", { ...hitTest, lat: coordinates.lat, lon: coordinates.lng, cellId: cell.id });
+    if (cell.id === selectedId) centerGlobe(cell.lat, cell.lon);
+    onSelect(cell);
+  }
+
+  function clearPointer(event: PointerEvent<HTMLDivElement>) {
+    if (pointer.current?.id !== event.pointerId) return;
+    pointer.current = null;
+    logPixelInteraction("globe", "pointer cancelled", { pointerId: event.pointerId, time: event.timeStamp, reason: event.type });
+  }
+
+  return (
+    <div ref={container} className="globe-wrap"
+      onPointerDownCapture={beginPointer}
+      onPointerMoveCapture={trackDrag}
+      onPointerUpCapture={selectAtPointer}
+      onPointerCancelCapture={clearPointer}
+      onLostPointerCapture={clearPointer}
+      onWheelCapture={stopCamera}>
+      {failure && <p className="globe-loading" role="status">{failure}</p>}
+      {!surface && !failure && <p className="globe-loading" role="status">Preparing the globe…</p>}
+      {surface && dimensions.width > 0 && dimensions.height > 0 && (
+        <Globe
+          ref={globeRef}
+          width={dimensions.width}
+          height={dimensions.height}
+          globeOffset={offset}
+          backgroundColor="rgba(0,0,0,0)"
+          globeMaterial={surface.material}
+          globeCurvatureResolution={1}
+          atmosphereColor="#5aa8ff"
+          atmosphereAltitude={0.16}
+          enablePointerInteraction={false}
+          onGlobeReady={onGlobeReady}
+          onZoom={updateView}
+          animateIn={false}
+        />
+      )}
+    </div>
+  );
+}

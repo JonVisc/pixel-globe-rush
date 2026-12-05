@@ -1,0 +1,277 @@
+"use client";
+
+import { useCallback, useEffect, useLayoutEffect, useRef, useState } from "react";
+import type { KeyboardEvent, PointerEvent } from "react";
+import { useCameraTransition } from "@/lib/camera-transition";
+import { drawLand, loadLand } from "@/lib/land";
+import { cellFromIndex, COLUMNS, project, projectedToCell, ROWS, WORLD_WIDTH_KM, WORLD_HEIGHT_KM, wrapUnit } from "@/lib/pixel-grid";
+import type { PixelCell } from "@/lib/pixel-grid";
+import { CLICK_DRAG_THRESHOLD_PX } from "@/lib/pixel-gesture";
+import { logPixelInteraction } from "@/lib/pixel-logging";
+
+type Props = { selected: PixelCell | null; onSelect: (cell: PixelCell) => void; offset: [number, number] };
+type View = { x: number; y: number; zoom: number };
+const WORLD_VIEW: View = { x: 0.5, y: 0.5, zoom: 1 };
+const MAX_ZOOM = 256;
+
+function worldSize(width: number, height: number, zoom: number) {
+  const ratio = WORLD_WIDTH_KM / WORLD_HEIGHT_KM;
+  const worldWidth = Math.min(width, height * ratio) * zoom;
+  return { worldWidth, worldHeight: worldWidth / ratio };
+}
+
+function clampY(y: number) {
+  return Math.max(0, Math.min(1, y));
+}
+
+export default function EqualAreaMap({ selected, onSelect, offset }: Props) {
+  const canvas = useRef<HTMLCanvasElement>(null);
+  const redraw = useRef<(() => void) | null>(null);
+  const [view, setView] = useState(() => selected ? { ...WORLD_VIEW, x: project(selected.lat, selected.lon).x } : WORLD_VIEW);
+  const [land, setLand] = useState<Awaited<ReturnType<typeof loadLand>>>();
+  const [landError, setLandError] = useState(false);
+  const drag = useRef<{ id: number; x: number; y: number; view: View; movement: number } | null>(null);
+  const { start: animateCamera, stop: stopCamera } = useCameraTransition();
+  const atWorldView = view.zoom === WORLD_VIEW.zoom && view.x === WORLD_VIEW.x && view.y === WORLD_VIEW.y;
+
+  useEffect(() => {
+    let active = true;
+    loadLand().then((data) => { if (active) setLand(data); })
+      .catch(() => { if (active) setLandError(true); });
+    return () => { active = false; };
+  }, []);
+
+  const draw = useCallback(() => {
+    const element = canvas.current;
+    const context = element?.getContext("2d");
+    if (!element || !context) return;
+    const { width, height } = element.getBoundingClientRect();
+    if (width === 0 || height === 0) return;
+    const ratio = window.devicePixelRatio || 1;
+    const pixelsWide = Math.round(width * ratio);
+    const pixelsHigh = Math.round(height * ratio);
+    if (element.width !== pixelsWide) element.width = pixelsWide;
+    if (element.height !== pixelsHigh) element.height = pixelsHigh;
+    context.setTransform(ratio, 0, 0, ratio, 0, 0);
+    context.clearRect(0, 0, width, height);
+
+    const { worldWidth, worldHeight } = worldSize(width, height, view.zoom);
+    const left = width / 2 + offset[0] - view.x * worldWidth;
+    const top = height / 2 + offset[1] - view.y * worldHeight;
+    context.save();
+    context.beginPath();
+    context.rect(0, top, width, worldHeight);
+    context.clip();
+    context.fillStyle = "#081e33";
+    context.fillRect(0, top, width, worldHeight);
+    const firstTile = Math.floor(-left / worldWidth);
+    const lastTile = Math.ceil((width - left) / worldWidth) - 1;
+    if (land) {
+      context.fillStyle = "#1e5370";
+      context.strokeStyle = "#4a93aa";
+      context.lineWidth = 0.7;
+      for (let tile = firstTile; tile <= lastTile; tile++) {
+        const tileLeft = left + tile * worldWidth;
+        context.save();
+        context.translate(tileLeft, top);
+        drawLand(context, land, worldWidth, worldHeight, (lat) => project(lat, 0).y);
+        context.restore();
+      }
+    }
+
+    function grid(columns: number, rows: number, color: string) {
+      if (!context) return;
+      const dx = worldWidth / columns;
+      const dy = worldHeight / rows;
+      context.strokeStyle = color;
+      context.lineWidth = 1;
+      context.beginPath();
+      for (let x = ((left % dx) + dx) % dx; x < width; x += dx) {
+        context.moveTo(x, 0);
+        context.lineTo(x, height);
+      }
+      for (let y = ((top % dy) + dy) % dy; y < height; y += dy) {
+        context.moveTo(0, y);
+        context.lineTo(width, y);
+      }
+      context.stroke();
+    }
+    if (worldWidth / COLUMNS >= 5 && worldHeight / ROWS >= 5) {
+      grid(COLUMNS, ROWS, "#a2d6ea37");
+    } else {
+      grid(12, 4, "#a2d6ea24");
+    }
+
+    if (selected) {
+      const dx = worldWidth / COLUMNS;
+      const dy = worldHeight / ROWS;
+      const y = top + selected.row * dy;
+      for (let tile = firstTile; tile <= lastTile; tile++) {
+        const x = left + selected.col * dx + tile * worldWidth;
+        context.fillStyle = "#ffe39780";
+        context.strokeStyle = "#ffe397";
+        context.lineWidth = 1.5;
+        context.fillRect(x, y, dx, dy);
+        context.strokeRect(x, y, dx, dy);
+        if (dx < 12 || dy < 12) {
+          context.strokeRect(x + dx / 2 - 6, y + dy / 2 - 6, 12, 12);
+        }
+      }
+    }
+    context.restore();
+  }, [land, offset, selected, view]);
+
+  useLayoutEffect(() => {
+    redraw.current = draw;
+    draw();
+  }, [draw]);
+
+  useEffect(() => {
+    const element = canvas.current;
+    if (!element) return;
+    const observer = new ResizeObserver(() => redraw.current?.());
+    observer.observe(element);
+    return () => observer.disconnect();
+  }, []);
+
+  useEffect(() => {
+    const element = canvas.current;
+    if (!element) return;
+    function wheel(event: WheelEvent) {
+      if (!element || event.ctrlKey || event.metaKey) return;
+      event.preventDefault();
+      stopCamera();
+      const { left, top, width, height } = element.getBoundingClientRect();
+      const delta = event.deltaY * (event.deltaMode === 1 ? 16 : event.deltaMode === 2 ? height : 1);
+      const x = event.clientX - left - width / 2 - offset[0];
+      const y = event.clientY - top - height / 2 - offset[1];
+      setView((current) => {
+        const zoom = Math.min(MAX_ZOOM, Math.max(1, current.zoom * Math.exp(-delta * 0.0025)));
+        if (zoom === current.zoom) return current;
+        if (zoom === 1) return WORLD_VIEW;
+        const { worldWidth, worldHeight } = worldSize(width, height, current.zoom);
+        const scale = 1 - current.zoom / zoom;
+        return { x: wrapUnit(current.x + x / worldWidth * scale), y: clampY(current.y + y / worldHeight * scale), zoom };
+      });
+    }
+    element.addEventListener("wheel", wheel, { passive: false });
+    return () => element.removeEventListener("wheel", wheel);
+  }, [offset, stopCamera]);
+
+  useEffect(() => {
+    if (!selected) stopCamera();
+  }, [selected, stopCamera]);
+
+  function zoomBy(factor: number) {
+    stopCamera();
+    setView((current) => {
+      const zoom = Math.min(MAX_ZOOM, Math.max(1, current.zoom * factor));
+      if (zoom === 1) return WORLD_VIEW;
+      const center = current.zoom === 1 && selected ? project(selected.lat, selected.lon) : current;
+      return { ...center, zoom };
+    });
+  }
+
+  function select(cell: PixelCell) {
+    const center = project(cell.lat, cell.lon);
+    onSelect(cell);
+    const deltaX = wrapUnit(center.x - view.x + 0.5) - 0.5;
+    const y = view.zoom === 1 ? 0.5 : center.y;
+    animateCamera((progress) => {
+      setView({ x: wrapUnit(view.x + deltaX * progress), y: view.y + (y - view.y) * progress, zoom: view.zoom });
+    });
+  }
+
+  function startDrag(event: PointerEvent<HTMLCanvasElement>) {
+    if (!event.isPrimary || event.button !== 0) return;
+    stopCamera();
+    event.currentTarget.focus({ preventScroll: true });
+    event.currentTarget.setPointerCapture(event.pointerId);
+    drag.current = { id: event.pointerId, x: event.clientX, y: event.clientY, view, movement: 0 };
+  }
+
+  function pan(event: PointerEvent<HTMLCanvasElement>) {
+    const start = drag.current;
+    if (!start || start.id !== event.pointerId) return;
+    const dx = event.clientX - start.x;
+    const dy = event.clientY - start.y;
+    start.movement = Math.max(start.movement, Math.hypot(dx, dy));
+    if (start.movement <= CLICK_DRAG_THRESHOLD_PX || start.view.zoom === 1) return;
+    const { width, height } = event.currentTarget.getBoundingClientRect();
+    const { x, y, zoom } = start.view;
+    const { worldWidth, worldHeight } = worldSize(width, height, zoom);
+    setView({
+      x: wrapUnit(x - dx / worldWidth),
+      y: clampY(y - dy / worldHeight),
+      zoom
+    });
+  }
+
+  function endDrag(event: PointerEvent<HTMLCanvasElement>) {
+    const start = drag.current;
+    const release = { pointerId: event.pointerId, time: event.timeStamp };
+    if (!start || start.id !== event.pointerId) {
+      logPixelInteraction("map", "click ignored", { ...release, reason: "no matching press" });
+      return;
+    }
+    drag.current = null;
+    const movementPx = Math.max(start.movement, Math.hypot(event.clientX - start.x, event.clientY - start.y));
+    if (movementPx > CLICK_DRAG_THRESHOLD_PX) {
+      logPixelInteraction("map", "click ignored", { ...release, reason: "drag", startX: start.x, startY: start.y, movementPx });
+      return;
+    }
+    const { left, top, width, height } = event.currentTarget.getBoundingClientRect();
+    const x = event.clientX - left;
+    const y = event.clientY - top;
+    const hitTest = { ...release, canvasX: x, canvasY: y, offset, zoom: view.zoom, movementPx };
+    if (x < 0 || x > width || y < 0 || y > height) {
+      logPixelInteraction("map", "click ignored", { ...hitTest, reason: "outside canvas" });
+      return;
+    }
+    const { worldWidth, worldHeight } = worldSize(width, height, view.zoom);
+    const worldX = view.x + (x - width / 2 - offset[0]) / worldWidth;
+    const worldY = view.y + (y - height / 2 - offset[1]) / worldHeight;
+    if (worldY < 0 || worldY > 1) {
+      logPixelInteraction("map", "click ignored", { ...hitTest, reason: "outside world map", worldX, worldY });
+      return;
+    }
+    const cell = projectedToCell(worldX, worldY);
+    logPixelInteraction("map", "click resolved", { ...hitTest, worldX, worldY, cellId: cell.id });
+    select(cell);
+  }
+
+  function clearPointer(event: PointerEvent<HTMLCanvasElement>) {
+    if (drag.current?.id !== event.pointerId) return;
+    drag.current = null;
+    logPixelInteraction("map", "pointer cancelled", { pointerId: event.pointerId, time: event.timeStamp, reason: event.type });
+  }
+
+  function navigate(event: KeyboardEvent<HTMLCanvasElement>) {
+    const moves: Record<string, [number, number] | undefined> = {
+      ArrowLeft: [-1, 0], ArrowRight: [1, 0], ArrowUp: [0, -1], ArrowDown: [0, 1],
+      Enter: [0, 0], " ": [0, 0]
+    };
+    const move = moves[event.key];
+    if (!move) return;
+    event.preventDefault();
+    const cell = selected ?? projectedToCell(view.x, view.y);
+    select(cellFromIndex(cell.col + move[0], cell.row + move[1]));
+  }
+
+  return (
+    <div className="map-wrap">
+      <canvas ref={canvas} className="map-canvas" tabIndex={0}
+        aria-label="Equal-area world map. Use arrow keys to select adjacent pixels."
+        onPointerDown={startDrag} onPointerMove={pan} onPointerUp={endDrag}
+        onPointerCancel={clearPointer}
+        onLostPointerCapture={clearPointer}
+        onKeyDown={navigate} />
+      {landError && <p role="status" className="map-error">Coastlines unavailable. Pixel selection is still available.</p>}
+      <div className="map-tools" aria-label="Map controls">
+        <button type="button" onClick={() => zoomBy(0.5)} disabled={view.zoom === 1} aria-label="Zoom out">−</button>
+        <button type="button" onClick={() => zoomBy(2)} disabled={view.zoom === MAX_ZOOM} aria-label="Zoom in">+</button>
+        <button type="button" onClick={() => { stopCamera(); setView(WORLD_VIEW); }} disabled={atWorldView}>World view</button>
+      </div>
+    </div>
+  );
+}
