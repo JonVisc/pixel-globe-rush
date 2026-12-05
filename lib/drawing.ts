@@ -1,0 +1,35 @@
+import { COLUMNS, ROWS } from "@/lib/pixel-grid";
+
+export const MAX_DRAWING_PIXELS = 10_000;
+export const HOLD_MINUTES = 15;
+export const CONFIRMED_PAGE_SIZE = 5000;
+
+export type PixelEntry = [index: number, color: string];
+export type Drawing = {
+  id: string;
+  state: "held" | "released" | "expired" | "confirmed";
+  expiresAt: string;
+  amountCents: number;
+  count: number;
+};
+
+export type DraftState = {
+  enabled: true;
+  mock?: true;
+  pixels: PixelEntry[];
+  revision: number;
+  drawing: Drawing | null;
+};
+
+export function parseDrawingPixels(value: unknown): PixelEntry[] | null {
+  if (!Array.isArray(value) || value.length > MAX_DRAWING_PIXELS) return null;
+  const entries = new Map<number, string>();
+  for (const entry of value) {
+    if (!Array.isArray(entry) || entry.length !== 2) return null;
+    const [index, color] = entry;
+    if (!Number.isInteger(index) || index < 0 || index >= COLUMNS * ROWS || entries.has(index) ||
+        typeof color !== "string" || !/^#[0-9a-f]{6}$/i.test(color)) return null;
+    entries.set(index, color.toLowerCase());
+  }
+  return [...entries].sort(([a], [b]) => a - b);
+}

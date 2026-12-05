@@ -1,0 +1,196 @@
+import { randomUUID } from "node:crypto";
+import type { Pool, PoolClient } from "pg";
+import { CONFIRMED_PAGE_SIZE, HOLD_MINUTES } from "@/lib/drawing";
+import type { DraftState, Drawing, PixelEntry } from "@/lib/drawing";
+import { PIXEL_PRICE_CENTS } from "@/lib/pixel-paint";
+import { transaction } from "@/lib/postgres";
+
+type DraftRow = { pixels: PixelEntry[]; revision: number };
+type DrawingRow = {
+  id: string;
+  state: Drawing["state"];
+  expires_at: Date;
+  amount_cents: number;
+  pixels: PixelEntry[];
+  payment_reference: string | null;
+};
+type DraftWithDrawing = DraftRow & { drawing: Drawing | null };
+type Database = Pool | PoolClient;
+
+// Next.js can load separate copies of this class in different route bundles.
+const DRAWING_ERROR = Symbol.for("pixel-earth.drawing-error");
+
+export class DrawingError extends Error {
+  readonly [DRAWING_ERROR] = true;
+  override name = "DrawingError";
+
+  constructor(readonly status: number, readonly code: string, message: string, readonly conflicts?: number[]) {
+    super(message);
+  }
+}
+
+export function isDrawingError(error: unknown): error is DrawingError {
+  return error instanceof Error && DRAWING_ERROR in error;
+}
+
+const DRAWING_COLUMNS = `id, expires_at, amount_cents, pixels, payment_reference,
+  CASE WHEN state = 'held' AND expires_at <= clock_timestamp() THEN 'expired' ELSE state END AS state`;
+
+function describeDrawing(row: DrawingRow): Drawing {
+  return { id: row.id, state: row.state, expiresAt: row.expires_at.toISOString(), amountCents: row.amount_cents, count: row.pixels.length };
+}
+
+async function readLatest(database: Database, owner: string) {
+  const { rows } = await database.query<DrawingRow>(
+    `SELECT ${DRAWING_COLUMNS} FROM pixel_drawings
+     WHERE owner_id = $1 ORDER BY created_at DESC, id DESC LIMIT 1`, [owner]);
+  return rows[0];
+}
+
+async function lockDraft(client: PoolClient, owner: string) {
+  await client.query("INSERT INTO pixel_drafts (owner_id) VALUES ($1) ON CONFLICT DO NOTHING", [owner]);
+  const { rows } = await client.query<DraftRow>("SELECT pixels, revision FROM pixel_drafts WHERE owner_id = $1 FOR UPDATE", [owner]);
+  return rows[0];
+}
+
+async function writeDraft(client: PoolClient, owner: string, pixels: PixelEntry[]) {
+  const { rows } = await client.query<DraftRow>(
+    `UPDATE pixel_drafts SET pixels = $2::jsonb, revision = revision + 1, updated_at = clock_timestamp()
+     WHERE owner_id = $1 RETURNING pixels, revision`, [owner, JSON.stringify(pixels)]);
+  return rows[0];
+}
+
+function expectRevision(draft: DraftRow, revision: number) {
+  if (draft.revision !== revision) {
+    throw new DrawingError(409, "stale_draft", "This draft changed in another tab. Reload to see the saved version.");
+  }
+}
+
+function activeHoldError() {
+  return new DrawingError(409, "active_hold", "Release the current hold before changing this drawing.");
+}
+
+export async function getDraft(pool: Pool, owner: string): Promise<DraftState> {
+  const { rows } = await pool.query<DraftWithDrawing>(
+    `SELECT draft.pixels, draft.revision,
+       (SELECT jsonb_build_object(
+          'id', drawing.id,
+          'state', CASE WHEN drawing.state = 'held' AND drawing.expires_at <= clock_timestamp()
+                        THEN 'expired' ELSE drawing.state END,
+          'expiresAt', drawing.expires_at,
+          'amountCents', drawing.amount_cents,
+          'count', jsonb_array_length(drawing.pixels)
+        )
+        FROM pixel_drawings drawing WHERE drawing.owner_id = draft.owner_id
+        ORDER BY drawing.created_at DESC, drawing.id DESC LIMIT 1) AS drawing
+     FROM pixel_drafts draft WHERE draft.owner_id = $1`, [owner]);
+  return { enabled: true, ...(rows[0] ?? { pixels: [], revision: 0, drawing: null }) };
+}
+
+export function saveDraft(pool: Pool, owner: string, pixels: PixelEntry[], revision: number): Promise<DraftState> {
+  return transaction(pool, async (client) => {
+    const draft = await lockDraft(client, owner);
+    expectRevision(draft, revision);
+    const latest = await readLatest(client, owner);
+    if (latest?.state === "held") throw activeHoldError();
+    return { enabled: true, ...await writeDraft(client, owner, pixels), drawing: latest ? describeDrawing(latest) : null };
+  });
+}
+
+export function holdDrawing(pool: Pool, owner: string, pixels: PixelEntry[], revision: number): Promise<DraftState> {
+  if (!pixels.length) throw new DrawingError(400, "empty_drawing", "Paint at least one pixel before placing a hold.");
+  return transaction(pool, async (client) => {
+    const draft = await lockDraft(client, owner);
+    const latest = await readLatest(client, owner);
+    if (latest?.state === "held") {
+      if (JSON.stringify(latest.pixels) !== JSON.stringify(pixels)) throw activeHoldError();
+      return { enabled: true, ...draft, drawing: describeDrawing(latest) };
+    }
+    expectRevision(draft, revision);
+
+    const id = randomUUID();
+    const { rows } = await client.query<DrawingRow>(
+      `INSERT INTO pixel_drawings (id, owner_id, pixels, expires_at, amount_cents)
+       VALUES ($1, $2, $3::jsonb, clock_timestamp() + make_interval(mins => $4), $5)
+       RETURNING ${DRAWING_COLUMNS}`,
+      [id, owner, JSON.stringify(pixels), HOLD_MINUTES, pixels.length * PIXEL_PRICE_CENTS]);
+
+    const { rows: acquired } = await client.query<{ pixel_index: number }>(
+      `INSERT INTO pixel_claims (pixel_index, color, drawing_id, expires_at)
+       SELECT selected.pixel_index, selected.color, drawing.id, drawing.expires_at
+       FROM unnest($1::integer[], $2::text[]) AS selected(pixel_index, color)
+       CROSS JOIN pixel_drawings drawing WHERE drawing.id = $3
+       ORDER BY selected.pixel_index
+       ON CONFLICT (pixel_index) DO UPDATE SET
+         color = EXCLUDED.color, drawing_id = EXCLUDED.drawing_id, expires_at = EXCLUDED.expires_at
+       WHERE pixel_claims.expires_at <= clock_timestamp()
+       RETURNING pixel_index`, [pixels.map(([index]) => index), pixels.map(([, color]) => color), id]);
+    if (acquired.length !== pixels.length) {
+      const acquiredIndices = new Set(acquired.map(({ pixel_index }) => pixel_index));
+      const conflicts = pixels.filter(([index]) => !acquiredIndices.has(index)).map(([index]) => index);
+      throw new DrawingError(409, "unavailable_pixels", "Some pixels are held or already owned. No pixels were reserved.", conflicts);
+    }
+
+    return { enabled: true, ...await writeDraft(client, owner, pixels), drawing: describeDrawing(rows[0]) };
+  });
+}
+
+async function lockClaims(client: PoolClient, id: string) {
+  await client.query("SELECT pixel_index FROM pixel_claims WHERE drawing_id = $1 ORDER BY pixel_index FOR UPDATE", [id]);
+}
+
+export function releaseDrawing(pool: Pool, owner: string, id: string): Promise<DraftState> {
+  return transaction(pool, async (client) => {
+    const draft = await lockDraft(client, owner);
+    const drawing = await readLatest(client, owner);
+    if (drawing?.id !== id) throw new DrawingError(404, "hold_not_found", "This hold was not found.");
+    if (drawing.state === "confirmed") throw new DrawingError(409, "confirmed", "Confirmed pixels are permanently locked.");
+    if (drawing.state === "held" || drawing.state === "expired") {
+      await lockClaims(client, id);
+      await client.query("DELETE FROM pixel_claims WHERE drawing_id = $1 AND expires_at IS NOT NULL", [id]);
+      await client.query("UPDATE pixel_drawings SET state = 'released' WHERE id = $1", [id]);
+      drawing.state = "released";
+    }
+    return { enabled: true, ...draft, drawing: describeDrawing(drawing) };
+  });
+}
+
+export async function confirmDrawing(pool: Pool, id: string, reference: string, amountCents: number): Promise<Drawing> {
+  try {
+    return await transaction(pool, async (client) => {
+      const { rows: owners } = await client.query<{ owner_id: string }>("SELECT owner_id FROM pixel_drawings WHERE id = $1", [id]);
+      const owner = owners[0]?.owner_id;
+      if (!owner) throw new DrawingError(404, "hold_not_found", "This hold was not found.");
+      await lockDraft(client, owner);
+      const { rows } = await client.query<DrawingRow>(`SELECT ${DRAWING_COLUMNS} FROM pixel_drawings WHERE id = $1`, [id]);
+      const drawing = rows[0];
+      if (drawing.amount_cents !== amountCents) throw new DrawingError(409, "wrong_amount", "Payment does not match the held drawing total.");
+      if (drawing.state === "confirmed" && drawing.payment_reference === reference) return describeDrawing(drawing);
+      if (drawing.state !== "held") throw new DrawingError(409, "inactive_hold", "This drawing no longer has an active hold.");
+
+      await lockClaims(client, id);
+      const { rows: confirmed } = await client.query<DrawingRow>(
+        `UPDATE pixel_drawings SET state = 'confirmed', confirmed_at = clock_timestamp(), payment_reference = $2
+         WHERE id = $1 AND expires_at > clock_timestamp() RETURNING ${DRAWING_COLUMNS}`, [id, reference]);
+      if (!confirmed.length) throw new DrawingError(409, "inactive_hold", "This drawing no longer has an active hold.");
+      const locked = await client.query("UPDATE pixel_claims SET expires_at = NULL WHERE drawing_id = $1", [id]);
+      if (locked.rowCount !== drawing.pixels.length) throw new DrawingError(409, "inactive_hold", "This drawing no longer holds all of its pixels.");
+      await writeDraft(client, owner, []);
+      return describeDrawing(confirmed[0]);
+    });
+  } catch (error) {
+    if (typeof error === "object" && error !== null && "code" in error && error.code === "23505") {
+      throw new DrawingError(409, "payment_reused", "This payment reference was already used.");
+    }
+    throw error;
+  }
+}
+
+export async function listConfirmedPixels(pool: Pool, after: number) {
+  const { rows } = await pool.query<{ pixel_index: number; color: string }>(
+    `SELECT pixel_index, color FROM pixel_claims
+     WHERE expires_at IS NULL AND pixel_index > $1 ORDER BY pixel_index LIMIT $2`, [after, CONFIRMED_PAGE_SIZE + 1]);
+  const page = rows.slice(0, CONFIRMED_PAGE_SIZE);
+  const pixels: PixelEntry[] = page.map(({ pixel_index, color }) => [pixel_index, color]);
+  return { pixels, next: rows.length > CONFIRMED_PAGE_SIZE ? page[page.length - 1].pixel_index : null };
+}

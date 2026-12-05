@@ -24,6 +24,36 @@ Run `npm test` for the TypeScript tests in `tests/`. They cover the shared grid,
 - **Equal-area map** · Use the scroll wheel or zoom buttons to show individual cells, and drag to pan at higher zoom. Select **World view** to reset the map. With the map focused, use the arrow keys to move one cell at a time.
 - Switch views to carry the selection with you. The information panel shows the cell immediately and fills in geographic context as it becomes available.
 
+## Paint pixels
+
+Choose **Paint** on either view, zoom in, then click or drag with the brush. Use **Move** to reposition the view and **Eraser**, **Undo**, or **Redo** to edit the draft. The same draft appears on both views. It is saved to PostgreSQL when configured and backed up in the current browser.
+
+While Paint is active, press **Cmd/Ctrl+Z** to undo, **Cmd/Ctrl+Shift+Z** or **Ctrl+Y** to redo, and **B**, **E**, or **H** for Brush, Eraser, or Move.
+
+The selected color fills the land portion of each pixel. Water blends the selected color equally with a blue tint. **Review drawing** shows the color counts and a $1.00 USD per-pixel estimate. With PostgreSQL enabled, **Hold drawing** reserves the entire selection for 15 minutes. If any pixel is on hold or already owned, the whole reservation is rejected. Confirmed colors appear in both views and cannot be repainted.
+
+## PostgreSQL setup
+
+1. Create a PostgreSQL database for Pixel Earth.
+2. Set `DATABASE_URL` in `.env.local` using the connection string for that database.
+3. Run `npm run db:migrate`, then restart the app. The migration command records applied files and can be run again safely.
+
+An HTTP-only browser cookie identifies each anonymous draft. Holds expire automatically and can be released early from the drawing review. With no database configured, the app still supports browser-only painting and price previews.
+
+### Mock drawing data
+
+Run `PIXEL_DRAWING_MOCK=1 npm run dev` to test painting, drafts, holds, conflicts, and confirmation without connecting to PostgreSQL. The mock seeds a 3×3 color grid near cell `1416:360`. Colored cells in that sample are already owned and uncolored cells are available. Open **Review drawing**, hold the selection, then choose **Confirm mock payment**.
+
+Mock ownership and holds reset when the dev server restarts. Mock drafts use separate browser storage and a separate session cookie. Production always uses PostgreSQL when configured.
+
+### Payment confirmation
+
+Set a long random `PIXEL_CONFIRMATION_TOKEN` on the server for your payment integration. After verifying a successful USD payment, have the trusted integration send `POST /api/drawing/confirm` with an `Authorization: Bearer <token>` header and a JSON body containing the hold `id`, a unique `paymentReference`, integer `amountCents`, and `currency: "USD"`. Keep the token server-side.
+
+Confirmation checks that the hold is still active and its stored total matches the payment. It then locks all of the held pixels in the same transaction. Retrying with the same payment reference and hold ID returns the confirmed drawing. Checkout and payment-provider verification belong in the calling integration.
+
+Run `TEST_DATABASE_URL=postgresql://... npm test` to include the PostgreSQL integration test. The test creates and removes an isolated schema.
+
 ## Geographic grid
 
 `lib/pixel-grid.ts` defines a single cylindrical equal-area grid using a sphere with a radius of 6,371.0088 km and the projection `x = R × longitude`, `y = R × sin(latitude)`, with angles in radians. The grid has 3,281 columns and 1,044 rows. Each cell covers about 148.9 km², roughly the area of a 12.2 km square. The two surface dimensions vary with latitude.

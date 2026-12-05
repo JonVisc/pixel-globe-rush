@@ -1,15 +1,23 @@
 "use client";
 
-import { useCallback, useEffect, useLayoutEffect, useRef, useState } from "react";
+import { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState } from "react";
 import type { KeyboardEvent, PointerEvent } from "react";
 import { useCameraTransition } from "@/lib/camera-transition";
-import { drawLand, loadLand } from "@/lib/land";
+import { createLandMask, drawLand, loadLand } from "@/lib/land";
 import { cellFromIndex, COLUMNS, project, projectedToCell, ROWS, WORLD_WIDTH_KM, WORLD_HEIGHT_KM, wrapUnit } from "@/lib/pixel-grid";
 import type { PixelCell } from "@/lib/pixel-grid";
 import { isPixelDrag, pointerTravel } from "@/lib/pixel-gesture";
 import { logPixelInteraction } from "@/lib/pixel-logging";
+import { waterPaintColor } from "@/lib/pixel-paint";
+import type { PaintedPixels, PaintInput } from "@/lib/pixel-paint";
 
-type Props = { selected: PixelCell | null; onSelect: (cell: PixelCell) => void; offset: [number, number] };
+type Props = {
+  selected: PixelCell | null;
+  onSelect: (cell: PixelCell) => void;
+  offset: [number, number];
+  painted: PaintedPixels;
+  paintInput?: PaintInput;
+};
 type View = { x: number; y: number; zoom: number };
 const WORLD_VIEW: View = { x: 0.5, y: 0.5, zoom: 1 };
 const MAX_ZOOM = 256;
@@ -24,12 +32,14 @@ function clampY(y: number) {
   return Math.max(0, Math.min(1, y));
 }
 
-export default function EqualAreaMap({ selected, onSelect, offset }: Props) {
+export default function EqualAreaMap({ selected, onSelect, offset, painted, paintInput }: Props) {
   const canvas = useRef<HTMLCanvasElement>(null);
   const redraw = useRef<(() => void) | null>(null);
   const [view, setView] = useState(() => selected ? { ...WORLD_VIEW, x: project(selected.lat, selected.lon).x } : WORLD_VIEW);
   const [land, setLand] = useState<Awaited<ReturnType<typeof loadLand>>>();
   const [landError, setLandError] = useState(false);
+  const landMask = useMemo(() => land && createLandMask(land, (lat) => project(lat, 0).y), [land]);
+  const paintPointer = useRef<number | null>(null);
   const drag = useRef<{ id: number; x: number; y: number; view: View; movement: number } | null>(null);
   const { start: animateCamera, stop: stopCamera } = useCameraTransition();
   const atWorldView = view.zoom === WORLD_VIEW.zoom && view.x === WORLD_VIEW.x && view.y === WORLD_VIEW.y;
@@ -79,6 +89,34 @@ export default function EqualAreaMap({ selected, onSelect, offset }: Props) {
       }
     }
 
+    if (painted.size) {
+      const dx = worldWidth / COLUMNS;
+      const dy = worldHeight / ROWS;
+      for (let tile = firstTile; tile <= lastTile; tile++) {
+        const tileLeft = left + tile * worldWidth;
+        const visible = [];
+        for (const [index, color] of painted) {
+          const x = tileLeft + (index % COLUMNS) * dx;
+          const y = top + Math.floor(index / COLUMNS) * dy;
+          if (x + dx <= 0 || x >= width || y + dy <= 0 || y >= height) continue;
+          context.fillStyle = waterPaintColor(color);
+          context.fillRect(x, y, dx, dy);
+          visible.push({ x, y, color });
+        }
+        if (!landMask || !visible.length) continue;
+        context.save();
+        context.translate(tileLeft, top);
+        context.scale(worldWidth, worldHeight);
+        context.clip(landMask, "evenodd");
+        context.setTransform(ratio, 0, 0, ratio, 0, 0);
+        for (const { x, y, color } of visible) {
+          context.fillStyle = color;
+          context.fillRect(x, y, dx, dy);
+        }
+        context.restore();
+      }
+    }
+
     function grid(columns: number, rows: number, color: string) {
       if (!context) return;
       const dx = worldWidth / columns;
@@ -119,7 +157,7 @@ export default function EqualAreaMap({ selected, onSelect, offset }: Props) {
       }
     }
     context.restore();
-  }, [land, offset, selected, view]);
+  }, [land, landMask, offset, painted, selected, view]);
 
   useLayoutEffect(() => {
     redraw.current = draw;
@@ -182,15 +220,39 @@ export default function EqualAreaMap({ selected, onSelect, offset }: Props) {
     });
   }
 
+  function mapHit(event: PointerEvent<HTMLCanvasElement>) {
+    const bounds = event.currentTarget.getBoundingClientRect();
+    const x = event.clientX - bounds.left;
+    const y = event.clientY - bounds.top;
+    const { width, height } = bounds;
+    const { worldWidth, worldHeight } = worldSize(width, height, view.zoom);
+    const worldX = view.x + (x - width / 2 - offset[0]) / worldWidth;
+    const worldY = view.y + (y - height / 2 - offset[1]) / worldHeight;
+    const onCanvas = width > 0 && height > 0 && x >= 0 && x <= width && y >= 0 && y <= height;
+    const cell = onCanvas && worldY >= 0 && worldY <= 1 ? projectedToCell(worldX, worldY) : null;
+    return { x, y, worldX, worldY, onCanvas, cell };
+  }
+
   function startDrag(event: PointerEvent<HTMLCanvasElement>) {
     if (!event.isPrimary || event.button !== 0) return;
     stopCamera();
     event.currentTarget.focus({ preventScroll: true });
     event.currentTarget.setPointerCapture(event.pointerId);
+    if (paintInput) {
+      const { cell } = mapHit(event);
+      if (!cell) return;
+      paintPointer.current = event.pointerId;
+      paintInput.begin(cell);
+      return;
+    }
     drag.current = { id: event.pointerId, x: event.clientX, y: event.clientY, view, movement: 0 };
   }
 
   function pan(event: PointerEvent<HTMLCanvasElement>) {
+    if (paintPointer.current === event.pointerId) {
+      paintInput?.move(mapHit(event).cell);
+      return;
+    }
     const start = drag.current;
     if (!start || start.id !== event.pointerId) return;
     const dx = event.clientX - start.x;
@@ -208,6 +270,12 @@ export default function EqualAreaMap({ selected, onSelect, offset }: Props) {
   }
 
   function endDrag(event: PointerEvent<HTMLCanvasElement>) {
+    if (paintPointer.current === event.pointerId) {
+      paintPointer.current = null;
+      paintInput?.move(mapHit(event).cell);
+      paintInput?.end();
+      return;
+    }
     const start = drag.current;
     const release = { pointerId: event.pointerId, time: event.timeStamp };
     if (!start || start.id !== event.pointerId) {
@@ -220,27 +288,21 @@ export default function EqualAreaMap({ selected, onSelect, offset }: Props) {
       logPixelInteraction("map", "click ignored", { ...release, reason: "drag", startX: start.x, startY: start.y, movementPx });
       return;
     }
-    const { left, top, width, height } = event.currentTarget.getBoundingClientRect();
-    const x = event.clientX - left;
-    const y = event.clientY - top;
+    const { x, y, worldX, worldY, onCanvas, cell } = mapHit(event);
     const hitTest = { ...release, canvasX: x, canvasY: y, offset, zoom: view.zoom, movementPx };
-    if (x < 0 || x > width || y < 0 || y > height) {
-      logPixelInteraction("map", "click ignored", { ...hitTest, reason: "outside canvas" });
+    if (!cell) {
+      logPixelInteraction("map", "click ignored", { ...hitTest, reason: onCanvas ? "outside world map" : "outside canvas", worldX, worldY });
       return;
     }
-    const { worldWidth, worldHeight } = worldSize(width, height, view.zoom);
-    const worldX = view.x + (x - width / 2 - offset[0]) / worldWidth;
-    const worldY = view.y + (y - height / 2 - offset[1]) / worldHeight;
-    if (worldY < 0 || worldY > 1) {
-      logPixelInteraction("map", "click ignored", { ...hitTest, reason: "outside world map", worldX, worldY });
-      return;
-    }
-    const cell = projectedToCell(worldX, worldY);
     logPixelInteraction("map", "click resolved", { ...hitTest, worldX, worldY, cellId: cell.id });
     select(cell);
   }
 
   function clearPointer(event: PointerEvent<HTMLCanvasElement>) {
+    if (paintPointer.current === event.pointerId) {
+      paintPointer.current = null;
+      paintInput?.end();
+    }
     if (drag.current?.id !== event.pointerId) return;
     drag.current = null;
     logPixelInteraction("map", "pointer cancelled", { pointerId: event.pointerId, time: event.timeStamp, reason: event.type });
@@ -260,7 +322,7 @@ export default function EqualAreaMap({ selected, onSelect, offset }: Props) {
 
   return (
     <div className="map-wrap">
-      <canvas ref={canvas} className="map-canvas" tabIndex={0}
+      <canvas ref={canvas} className={paintInput ? "map-canvas is-painting" : "map-canvas"} tabIndex={0}
         aria-label="Equal-area world map. Use arrow keys to select adjacent pixels."
         onPointerDown={startDrag} onPointerMove={pan} onPointerUp={endDrag}
         onPointerCancel={clearPointer}

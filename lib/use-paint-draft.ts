@@ -1,0 +1,149 @@
+import { useCallback, useEffect, useMemo, useRef, useState } from "react";
+import type { PixelCell } from "@/lib/pixel-grid";
+import { createPaintHistory } from "@/lib/paint-history";
+import type { PaintChanges } from "@/lib/paint-history";
+import { paintStroke, readPaintDraft } from "@/lib/pixel-paint";
+import type { BrushSize, PaintInput, PaintedPixels } from "@/lib/pixel-paint";
+import type { PixelEntry } from "@/lib/drawing";
+import { MAX_DRAWING_PIXELS } from "@/lib/drawing";
+import { useDrawingDatabase } from "@/lib/use-drawing-database";
+
+const STORAGE_KEY = "pixel-earth:paint-draft:v1";
+const MOCK_STORAGE_KEY = "pixel-earth:mock-paint-draft:v1";
+type Stroke = { last: PixelCell | null; changes: PaintChanges; color: string | null; size: BrushSize };
+
+export function usePaintDraft(color: string | null, size: BrushSize) {
+  const storageKey = useRef(STORAGE_KEY);
+  const current = useRef(new Map<number, string>());
+  const active = useRef<Stroke | null>(null);
+  const [history] = useState(createPaintHistory);
+  const frame = useRef<number | undefined>(undefined);
+  const [painted, setPainted] = useState<PaintedPixels>(current.current);
+  const [availability, setAvailability] = useState(history.available);
+  const [storageError, setStorageError] = useState(false);
+
+  useEffect(() => {
+    try {
+      current.current = readPaintDraft(window.localStorage.getItem(STORAGE_KEY));
+      setPainted(new Map(current.current));
+    } catch {
+      setStorageError(true);
+    }
+    return () => {
+      if (frame.current !== undefined) cancelAnimationFrame(frame.current);
+      frame.current = undefined;
+    };
+  }, []);
+
+  const saveLocal = useCallback(() => {
+    try {
+      window.localStorage.setItem(storageKey.current, JSON.stringify([...current.current]));
+      setStorageError(false);
+    } catch {
+      setStorageError(true);
+    }
+  }, []);
+
+  const publish = useCallback(() => {
+    if (frame.current !== undefined) return;
+    frame.current = requestAnimationFrame(() => {
+      frame.current = undefined;
+      setPainted(new Map(current.current));
+    });
+  }, []);
+
+  const readLocal = useCallback((): PixelEntry[] => [...current.current], []);
+  const restore = useCallback((pixels: PixelEntry[]) => {
+    current.current = new Map(pixels);
+    active.current = null;
+    history.clear();
+    setAvailability(history.available());
+    setPainted(new Map(current.current));
+    saveLocal();
+  }, [history, saveLocal]);
+  const loadMockDraft = useCallback(() => {
+    storageKey.current = MOCK_STORAGE_KEY;
+    current.current = new Map();
+    try {
+      current.current = readPaintDraft(window.localStorage.getItem(MOCK_STORAGE_KEY));
+    } catch {
+      setStorageError(true);
+    }
+    setPainted(new Map(current.current));
+  }, []);
+  const database = useDrawingDatabase(restore, readLocal, loadMockDraft);
+  const { save: saveDatabase, locked } = database;
+  const save = useCallback(() => {
+    saveLocal();
+    saveDatabase(readLocal());
+  }, [readLocal, saveDatabase, saveLocal]);
+
+  const input = useMemo<PaintInput>(() => {
+    function move(cell: PixelCell | null) {
+      const stroke = active.current;
+      if (!stroke) return;
+      if (cell) {
+        for (const index of paintStroke(stroke.last ?? cell, cell, stroke.size)) {
+          if (locked.has(index)) continue;
+          const previous = current.current.get(index);
+          if (previous === undefined && stroke.color !== null && current.current.size >= MAX_DRAWING_PIXELS) continue;
+          if (previous === (stroke.color ?? undefined)) continue;
+          if (!stroke.changes.has(index)) stroke.changes.set(index, previous);
+          if (stroke.color === null) current.current.delete(index);
+          else current.current.set(index, stroke.color);
+          publish();
+        }
+      }
+      stroke.last = cell;
+    }
+
+    function end() {
+      const stroke = active.current;
+      active.current = null;
+      if (!stroke?.changes.size) return;
+      history.record(stroke.changes);
+      setAvailability(history.available());
+      save();
+    }
+
+    return {
+      begin(cell) {
+        end();
+        active.current = { last: null, changes: new Map(), color, size };
+        move(cell);
+      },
+      move,
+      end
+    };
+  }, [color, history, locked, publish, save, size]);
+
+  const moveInHistory = useCallback((direction: "undo" | "redo") => {
+    input.end();
+    const changed = history[direction](current.current, locked);
+    setAvailability(history.available());
+    if (changed) {
+      publish();
+      save();
+    }
+  }, [history, input, locked, publish, save]);
+
+  const undo = useCallback(() => moveInHistory("undo"), [moveInHistory]);
+  const redo = useCallback(() => moveInHistory("redo"), [moveInHistory]);
+
+  function placeHold() {
+    input.end();
+    database.changeHold("POST", readLocal());
+  }
+
+  function releaseHold() {
+    if (database.drawing) database.changeHold("DELETE", database.drawing.id);
+  }
+
+  function confirmMock() {
+    if (database.mock && database.drawing) database.changeHold("PATCH", database.drawing.id);
+  }
+
+  const visiblePaint = useMemo(() => locked.size ? new Map([...painted, ...locked]) : painted, [locked, painted]);
+
+  return { painted, visiblePaint, input, ...availability, undo, redo, storageError, database, placeHold, releaseHold, confirmMock };
+}

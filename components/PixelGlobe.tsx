@@ -11,13 +11,21 @@ import type { PixelCell } from "@/lib/pixel-grid";
 import { isPixelDrag, pointerTravel } from "@/lib/pixel-gesture";
 import { logPixelInteraction } from "@/lib/pixel-logging";
 import { loadLand } from "@/lib/land";
+import type { PaintedPixels, PaintInput } from "@/lib/pixel-paint";
 
-type Props = { onSelect: (cell: PixelCell) => void; selected: PixelCell | null; offset: [number, number] };
+type Props = {
+  onSelect: (cell: PixelCell) => void;
+  selected: PixelCell | null;
+  offset: [number, number];
+  painted: PaintedPixels;
+  paintInput?: PaintInput;
+};
 const HOME_VIEW = { lat: 18, lng: -25 };
 
-export default function PixelGlobe({ onSelect, selected, offset }: Props) {
+export default function PixelGlobe({ onSelect, selected, offset, painted, paintInput }: Props) {
   const globeRef = useRef<GlobeMethods | undefined>(undefined);
   const container = useRef<HTMLDivElement>(null);
+  const paintPointer = useRef<number | null>(null);
   const lastOverviewAltitude = useRef<number | undefined>(undefined);
   const pointer = useRef<{ id: number; x: number; y: number; movement: number } | null>(null);
   const { start: animateCamera, stop: stopCamera } = useCameraTransition();
@@ -25,6 +33,7 @@ export default function PixelGlobe({ onSelect, selected, offset }: Props) {
   const [ready, setReady] = useState(false);
   const [surface, setSurface] = useState<ReturnType<typeof createGlobeSurface>>();
   const [failure, setFailure] = useState("");
+  const isPainting = Boolean(paintInput);
   const selectedId = selected?.id;
   const selectedLat = selected?.lat;
   const selectedLon = selected?.lon;
@@ -123,18 +132,48 @@ export default function PixelGlobe({ onSelect, selected, offset }: Props) {
     if (ready && globeRef.current) updateView(globeRef.current.pointOfView());
   }, [ready, updateView]);
 
+  useLayoutEffect(() => {
+    surface?.paint(painted);
+  }, [painted, surface]);
+
+  useLayoutEffect(() => {
+    if (ready && globeRef.current) globeRef.current.controls().enableRotate = !isPainting;
+  }, [isPainting, ready]);
+
+  function paintCell(globe: GlobeMethods, event: PointerEvent<HTMLDivElement>) {
+    const bounds = globe.renderer().domElement.getBoundingClientRect();
+    const x = event.clientX - bounds.left;
+    const y = event.clientY - bounds.top;
+    if (x < 0 || x >= bounds.width || y < 0 || y >= bounds.height) return null;
+    const coords = globe.toGlobeCoords(x, y);
+    return coords ? coordinateToCell(coords.lat, coords.lng) : null;
+  }
+
   function beginPointer(event: PointerEvent<HTMLDivElement>) {
     const globe = globeRef.current;
     if (!event.isPrimary) {
       pointer.current = null;
+      paintPointer.current = null;
+      paintInput?.end();
       return;
     }
     if (event.button !== 0 || !ready || !globe || event.target !== globe.renderer().domElement) return;
     stopCamera();
+    if (paintInput) {
+      const cell = paintCell(globe, event);
+      if (!cell) return;
+      paintPointer.current = event.pointerId;
+      paintInput.begin(cell);
+      return;
+    }
     pointer.current = { id: event.pointerId, x: event.clientX, y: event.clientY, movement: 0 };
   }
 
   function trackDrag(event: PointerEvent<HTMLDivElement>) {
+    if (paintPointer.current === event.pointerId && globeRef.current) {
+      paintInput?.move(paintCell(globeRef.current, event));
+      return;
+    }
     const start = pointer.current;
     if (start?.id === event.pointerId) {
       start.movement = pointerTravel(start.movement, event.clientX - start.x, event.clientY - start.y);
@@ -142,6 +181,13 @@ export default function PixelGlobe({ onSelect, selected, offset }: Props) {
   }
 
   function selectAtPointer(event: PointerEvent<HTMLDivElement>) {
+    if (paintPointer.current === event.pointerId) {
+      trackDrag(event);
+      paintPointer.current = null;
+      paintInput?.end();
+      return;
+    }
+    if (paintInput) return;
     trackDrag(event);
     const start = pointer.current;
     const globe = globeRef.current;
@@ -177,13 +223,17 @@ export default function PixelGlobe({ onSelect, selected, offset }: Props) {
   }
 
   function clearPointer(event: PointerEvent<HTMLDivElement>) {
+    if (paintPointer.current === event.pointerId) {
+      paintPointer.current = null;
+      paintInput?.end();
+    }
     if (pointer.current?.id !== event.pointerId) return;
     pointer.current = null;
     logPixelInteraction("globe", "pointer cancelled", { pointerId: event.pointerId, time: event.timeStamp, reason: event.type });
   }
 
   return (
-    <div ref={container} className="globe-wrap"
+    <div ref={container} className={isPainting ? "globe-wrap is-painting" : "globe-wrap"}
       onPointerDownCapture={beginPointer}
       onPointerMoveCapture={trackDrag}
       onPointerUpCapture={selectAtPointer}

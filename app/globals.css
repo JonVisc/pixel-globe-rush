@@ -75,3 +75,77 @@ button { font: inherit; color: inherit; }
   .brand { gap: 6px; font-size: 11px; }
   .view-switch button { padding-inline: 7px; font-size: 11px; }
 }
+
+.topbar-tools { display: flex; align-items: center; gap: clamp(5px, 1vw, 12px); }
+.paint-toggle, .paint-tools button, .drawing-review .paint-primary {
+  cursor: pointer; padding: 7px 11px; border: 1px solid var(--line); border-radius: 5px;
+  background: #142437; color: var(--text); font-size: 12px; white-space: nowrap;
+}
+.paint-toggle:hover, .paint-tools button:hover:enabled { background: #233d55; }
+.paint-toggle[aria-pressed="true"], .paint-segment button[aria-pressed="true"] {
+  background: #254969; border-color: #6395b5; color: #f2f9ff;
+}
+.paint-tools button:disabled { cursor: default; opacity: .45; }
+.globe-wrap.is-painting canvas, .map-canvas.is-painting { cursor: crosshair !important; }
+
+.paint-tools {
+  position: absolute; z-index: 3; inset: auto var(--view-inset) var(--view-inset);
+  width: max-content; max-width: calc(100% - 2 * var(--view-inset)); margin: 0 auto;
+  padding: 10px; border: 1px solid var(--line); border-radius: 10px;
+  background: #0c1726f5; box-shadow: 0 10px 28px #01050b99;
+}
+.paint-tool-row { display: flex; align-items: center; justify-content: space-between; gap: 8px; flex-wrap: wrap; }
+.paint-color-row { margin-top: 8px; }
+.paint-segment, .paint-swatches { display: flex; align-items: center; gap: 3px; }
+.paint-segment button:has(kbd) { position: relative; min-inline-size: 42px; padding-block: 5px 14px; }
+.paint-segment kbd {
+  position: absolute; inset-inline-end: 4px; inset-block-end: 3px;
+  color: var(--muted); font: 9px/1 var(--mono); pointer-events: none;
+}
+.paint-swatches { gap: 5px; }
+.paint-tools .paint-swatch, .paint-swatches input {
+  width: 24px; height: 24px; padding: 0; border: 1px solid #ffffff55; border-radius: 5px; cursor: pointer;
+}
+.paint-tools .paint-swatch[aria-pressed="true"] { outline: 2px solid var(--text); outline-offset: 1px; }
+.paint-swatches input { background: #142437; }
+.paint-swatches input::-webkit-color-swatch-wrapper { padding: 2px; }
+.paint-swatches input::-webkit-color-swatch { border: 0; border-radius: 2px; }
+.paint-count { font: 11px var(--mono); color: var(--muted); white-space: nowrap; }
+.paint-tools .paint-primary, .drawing-review .paint-primary { background: #9fd8fb; border-color: transparent; color: #071725; font-weight: 800; }
+.paint-tools .paint-primary:hover:enabled, .drawing-review .paint-primary:hover { background: #ccecff; }
+.paint-note { margin: 0 0 9px; color: var(--muted); font-size: 12px; line-height: 1.55; }
+
+.drawing-review {
+  width: min(430px, calc(100% - 28px)); padding: 20px; color: var(--text);
+  background: #0c1726; border: 1px solid var(--line); border-radius: 12px; box-shadow: 0 12px 44px #01050bc0;
+}
+.drawing-review::backdrop { background: #030811b5; }
+.drawing-review-header { display: flex; justify-content: space-between; align-items: center; gap: 12px; }
+.drawing-review h2 { margin: 0; font-size: 23px; letter-spacing: -.04em; }
+.drawing-colors { list-style: none; max-height: 170px; overflow: auto; padding: 0; margin: 14px 0; }
+.drawing-colors li { display: grid; grid-template-columns: 16px 1fr auto; align-items: center; gap: 8px; padding: 6px 0; font: 12px var(--mono); }
+.drawing-swatch { width: 14px; height: 14px; border: 1px solid var(--line); border-radius: 3px; }
+.drawing-total { display: flex; justify-content: space-between; flex-wrap: wrap; gap: 8px; padding: 12px 0; border-top: 1px solid var(--line); font-size: 13px; }
+.drawing-review .paint-primary { margin-top: 6px; }
+
+@media (max-width: 430px) {
+  .topbar-tools { gap: 4px; }
+  .paint-toggle, .paint-tools button { padding-inline: 6px; font-size: 11px; }
+  .paint-tools .paint-swatch, .paint-swatches input { width: 18px; height: 21px; }
+  .paint-tool-row { gap: 5px; }
+  .paint-swatches { gap: 4px; }
+}
+
+@media (max-width: 350px) {
+  .topbar { gap: 6px; padding-inline: 8px; }
+  .brand { letter-spacing: .09em; }
+  .view-switch { gap: 2px; }
+  .view-switch button { padding-inline: 5px; }
+}
+
+.drawing-actions { display: flex; align-items: center; flex-wrap: wrap; gap: 8px; }
+.drawing-actions .panel-dismiss {
+  cursor: pointer; padding: 7px 11px; margin-top: 6px;
+  border: 1px solid var(--line); border-radius: 5px; background: #142437; font-size: 12px;
+}
+.drawing-actions button:disabled { cursor: default; opacity: .45; }

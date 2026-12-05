@@ -5,12 +5,17 @@ import Link from "next/link";
 import { useCallback, useEffect, useLayoutEffect, useRef, useState } from "react";
 import type { PointerEvent } from "react";
 import EqualAreaMap from "@/components/EqualAreaMap";
+import PaintTools, { DrawingReview } from "@/components/PaintTools";
+import type { PaintTool } from "@/components/PaintTools";
 import { useCameraTransition } from "@/lib/camera-transition";
-import { CELL_AREA_KM2, LAND_EQUIVALENT_CELLS } from "@/lib/pixel-grid";
+import { CELL_AREA_KM2, COLUMNS, LAND_EQUIVALENT_CELLS } from "@/lib/pixel-grid";
 import type { PixelCell } from "@/lib/pixel-grid";
+import { paintShortcut } from "@/lib/paint-shortcut";
 import { logPixelInteraction } from "@/lib/pixel-logging";
 import { wikipediaLocalityLink } from "@/lib/place-info";
 import type { PlaceInfo } from "@/lib/place-info";
+import type { BrushSize } from "@/lib/pixel-paint";
+import { usePaintDraft } from "@/lib/use-paint-draft";
 
 const PixelGlobe = dynamic(() => import("@/components/PixelGlobe"), {
   ssr: false,
@@ -27,6 +32,18 @@ export default function Home() {
   const [lookup, setLookup] = useState<Lookup | null>(null);
   const [offset, setOffset] = useState(CENTER);
   const [resetCount, setResetCount] = useState(0);
+  const [paintMode, setPaintMode] = useState(false);
+  const [paintTool, setPaintTool] = useState<PaintTool>("brush");
+  const [brushSize, setBrushSize] = useState<BrushSize>(1);
+  const [paintColor, setPaintColor] = useState("#ff8b38");
+  const [reviewing, setReviewing] = useState(false);
+  const draft = usePaintDraft(paintTool === "eraser" ? null : paintColor, brushSize);
+  const { database, input, undo, redo } = draft;
+  const editBlocked = database.status === "loading" || database.busy || database.drawing?.state === "held";
+  const paintInput = paintMode && paintTool !== "move" && !editBlocked ? draft.input : undefined;
+  const draftNote = database.drawing?.state === "held" ? "Drawing on hold. Release it in the review to change colors." :
+    database.drawing?.state === "confirmed" && !draft.painted.size ? "Drawing confirmed. Your colors are locked." : database.problem || undefined;
+  const paintNote = database.mock ? (draftNote ? "Mock mode · " + draftNote : "Mock mode") : draftNote;
   const workspace = useRef<HTMLElement>(null);
   const panel = useRef<HTMLElement>(null);
   const currentOffset = useRef(CENTER);
@@ -35,15 +52,41 @@ export default function Home() {
   const hasSelection = selected !== null;
   const selectedId = selected?.id;
   const select = useCallback((cell: PixelCell) => {
+    if (paintMode) return;
     logPixelInteraction(view, "pixel selected", { ...cell, repeated: cell.id === selectedId });
     setSelected((current) => current?.id === cell.id ? current : cell);
-  }, [selectedId, view]);
+  }, [paintMode, selectedId, view]);
+
+  const changePaintTool = useCallback((tool: PaintTool) => {
+    input.end();
+    setPaintTool(tool);
+  }, [input]);
+
+  useEffect(() => {
+    if (!paintMode || reviewing) return;
+    function handlePaintShortcut(event: KeyboardEvent) {
+      if (event.defaultPrevented) return;
+      const target = event.target;
+      if (target instanceof HTMLElement) {
+        if (target.isContentEditable || target.closest("input, textarea, select, [role='textbox']")) return;
+      }
+      const action = paintShortcut(event);
+      if (!action || (editBlocked && action !== "move")) return;
+
+      event.preventDefault();
+      if (action === "undo") undo();
+      else if (action === "redo") redo();
+      else if (!event.repeat) changePaintTool(action);
+    }
+    window.addEventListener("keydown", handlePaintShortcut);
+    return () => window.removeEventListener("keydown", handlePaintShortcut);
+  }, [changePaintTool, editBlocked, paintMode, redo, reviewing, undo]);
 
   function logPointerRelease(event: PointerEvent<HTMLElement>) {
     if (process.env.NODE_ENV === "production") return;
     const stage = event.currentTarget.getBoundingClientRect();
     const target = event.target instanceof Element ? event.target : null;
-    const control = target?.closest(".info-panel, .map-tools, .map-credits");
+    const control = target?.closest(".info-panel, .map-tools, .map-credits, .paint-tools");
     logPixelInteraction(view, "pointer released", {
       pointerId: event.pointerId,
       time: event.timeStamp,
@@ -134,6 +177,9 @@ export default function Home() {
           <Link className="brand" href="/" aria-label="Pixel Earth home" onClick={(event) => {
             if (event.metaKey || event.ctrlKey || event.shiftKey || event.altKey) return;
             event.preventDefault();
+            draft.input.end();
+            setPaintMode(false);
+            setReviewing(false);
             setView("globe");
             setSelected(null);
             setLookup(null);
@@ -143,18 +189,38 @@ export default function Home() {
             <span>PIXEL<span className="brand-light">EARTH</span></span>
           </Link>
         </h1>
-        <div className="view-switch" role="group" aria-label="Earth view">
-          <button type="button" aria-pressed={view === "globe"} onClick={() => setView("globe")}>Globe</button>
-          <button type="button" aria-pressed={view === "map"} onClick={() => setView("map")}>Equal-area map</button>
+        <div className="topbar-tools">
+          <button type="button" className="paint-toggle" aria-pressed={paintMode} onClick={() => {
+            draft.input.end();
+            setSelected(null);
+            setPaintMode(!paintMode);
+          }}>Paint</button>
+          <div className="view-switch" role="group" aria-label="Earth view">
+            <button type="button" aria-pressed={view === "globe"} onClick={() => { draft.input.end(); setView("globe"); }}>Globe</button>
+            <button type="button" aria-pressed={view === "map"} onClick={() => { draft.input.end(); setView("map"); }}>Equal-area map</button>
+          </div>
         </div>
       </header>
 
       <section className="workspace" ref={workspace} aria-label="Explore Earth" onPointerUpCapture={logPointerRelease}>
         {view === "globe" ? (
-          <PixelGlobe key={resetCount} onSelect={select} selected={selected} offset={offset} />
-        ) : <EqualAreaMap onSelect={select} selected={selected} offset={offset} />}
+          <PixelGlobe key={resetCount} onSelect={select} selected={selected} offset={offset} painted={draft.visiblePaint} paintInput={paintInput} />
+        ) : <EqualAreaMap onSelect={select} selected={selected} offset={offset} painted={draft.visiblePaint} paintInput={paintInput} />}
 
-        {!selected && <p className="globe-hint">
+        {paintMode && (
+          <PaintTools tool={paintTool} setTool={changePaintTool} size={brushSize} setSize={setBrushSize}
+            color={paintColor} setColor={setPaintColor} count={draft.painted.size} canUndo={draft.canUndo}
+            undo={undo} canRedo={draft.canRedo} redo={redo} storageError={draft.storageError} onReview={() => setReviewing(true)}
+            canReview={draft.painted.size > 0 || database.drawing?.state === "confirmed"} editBlocked={editBlocked} note={paintNote} />
+        )}
+        {reviewing && (
+          <DrawingReview painted={draft.painted} drawing={database.drawing} ready={database.status === "ready"}
+            busy={database.busy} problem={database.problem} hold={draft.placeHold} release={draft.releaseHold}
+            mock={database.mock} confirmMock={draft.confirmMock}
+            close={() => setReviewing(false)} />
+        )}
+
+        {!paintMode && !selected && <p className="globe-hint">
           {view === "globe" ? "Drag to rotate · Scroll or pinch to zoom · Select a pixel" : "Drag to pan · Scroll to zoom · Select a pixel"}
         </p>}
 
@@ -172,6 +238,9 @@ export default function Home() {
                 <div><span className="stat-label">LONGITUDE</span><strong>{selected.lon.toFixed(4)}°</strong></div>
               </div>
               <div className="detail-row"><span>PIXEL ID</span><strong>{selected.id}</strong></div>
+              {database.locked.has(selected.row * COLUMNS + selected.col) && (
+                <div className="detail-row"><span>PAINT STATUS</span><strong>Owned</strong></div>
+              )}
               <div className="detail-row"><span>AREA</span><strong>{CELL_AREA_KM2.toFixed(1)} km²</strong></div>
               {!complete && <p className="summary" role="status">Looking up this pixel…</p>}
               {result?.error && <p className="summary" role="status">Location details are temporarily unavailable.</p>}

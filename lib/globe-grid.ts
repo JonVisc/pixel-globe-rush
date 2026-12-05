@@ -1,10 +1,14 @@
-import { CanvasTexture, LinearFilter, MeshPhongMaterial, SRGBColorSpace } from "three";
+import { CanvasTexture, DataTexture, LinearFilter, MeshPhongMaterial, SRGBColorSpace } from "three";
 import { drawLand } from "@/lib/land";
 import type { loadLand } from "@/lib/land";
+import { pixelRgb, WATER_TINT } from "@/lib/pixel-paint";
+import type { PaintedPixels } from "@/lib/pixel-paint";
 import { COLUMNS, ROWS, wrapUnit } from "@/lib/pixel-grid";
 
 type Direction = { x: number; y: number; z: number };
 type Land = Awaited<ReturnType<typeof loadLand>>;
+const PAINT_TEXTURE_WIDTH = 2048;
+const PAINT_TEXTURE_HEIGHT = Math.ceil(COLUMNS * ROWS / PAINT_TEXTURE_WIDTH);
 
 function coastlineTexture(width: number, height: number) {
   const canvas = document.createElement("canvas");
@@ -43,12 +47,19 @@ export function createGlobeSurface(land: Land) {
   detail.texture.generateMipmaps = false;
   detail.texture.minFilter = LinearFilter;
   const material = new MeshPhongMaterial({ map: overview.texture });
+  const paintBytes = new Uint8Array(PAINT_TEXTURE_WIDTH * PAINT_TEXTURE_HEIGHT * 4);
+  const paintMap = new DataTexture(paintBytes, PAINT_TEXTURE_WIDTH, PAINT_TEXTURE_HEIGHT);
+  paintMap.needsUpdate = true;
+  const hasPaint = { value: false };
+  let lastPaint: PaintedPixels = new Map();
   const selectedCell = { value: { x: -1, y: -1 } };
   const selectedDirection = { value: { x: 0, y: 0, z: 0 } };
   const coastBounds = { value: { x: 0, y: 0, z: 1, w: 1 } };
   const coastDetail = { value: 0 };
 
   material.onBeforeCompile = (shader) => {
+    shader.uniforms.paintMap = { value: paintMap };
+    shader.uniforms.hasPaint = hasPaint;
     shader.uniforms.selectedCell = selectedCell;
     shader.uniforms.selectedDirection = selectedDirection;
     shader.uniforms.coastMap = { value: detail.texture };
@@ -62,6 +73,8 @@ export function createGlobeSurface(land: Land) {
     shader.fragmentShader = shader.fragmentShader
       .replace("#include <common>", `#include <common>
         varying vec3 gridPosition;
+        uniform sampler2D paintMap;
+        uniform bool hasPaint;
         uniform vec2 selectedCell;
         uniform vec3 selectedDirection;
         uniform sampler2D coastMap;
@@ -90,6 +103,18 @@ export function createGlobeSurface(land: Land) {
           worldX * ${COLUMNS}.0,
           clamp((1.0 - direction.y) * 0.5 * ${ROWS}.0, 0.0, ${ROWS}.0 - 0.0001)
         );
+        if (hasPaint) {
+          ivec2 index = ivec2(floor(cell));
+          int pixelIndex = index.y * ${COLUMNS} + index.x;
+          vec4 paintColor = texelFetch(paintMap, ivec2(pixelIndex % ${PAINT_TEXTURE_WIDTH}, pixelIndex / ${PAINT_TEXTURE_WIDTH}), 0);
+          if (paintColor.a > 0.0) {
+            // The coast textures encode water at #09 and land at #28 in the red channel.
+            // The sampler returns linear light, including its antialiased coastline.
+            float landCoverage = smoothstep(0.00273, 0.02122, diffuseColor.r);
+            vec3 underwater = mix(paintColor.rgb, vec3(${WATER_TINT.join(".0, ")}.0) / 255.0, 0.5);
+            outgoingLight = sRGBTransferEOTF(vec4(mix(underwater, paintColor.rgb, landCoverage), 1.0)).rgb;
+          }
+        }
         // Measure longitude on the branch that is continuous across this fragment.
         float primeMeridianWidth = fwidth(longitude);
         float antimeridianWidth = fwidth(atan(-direction.x, -direction.z));
@@ -114,6 +139,24 @@ export function createGlobeSurface(land: Land) {
   };
   return {
     material,
+    paint(pixels: PaintedPixels) {
+      if (lastPaint === pixels) return;
+      for (const [index, color] of pixels) {
+        if (lastPaint.get(index) === color) continue;
+        const offset = index * 4;
+        paintBytes.set([...pixelRgb(color), 255], offset);
+        paintMap.addUpdateRange(offset, 4);
+      }
+      for (const index of lastPaint.keys()) {
+        if (pixels.has(index)) continue;
+        const offset = index * 4;
+        paintBytes.fill(0, offset, offset + 4);
+        paintMap.addUpdateRange(offset, 4);
+      }
+      if (paintMap.updateRanges.length) paintMap.needsUpdate = true;
+      lastPaint = pixels;
+      hasPaint.value = pixels.size > 0;
+    },
     select(col: number, row: number, direction: Direction) {
       selectedCell.value = { x: col, y: row };
       selectedDirection.value = direction;
@@ -142,6 +185,7 @@ export function createGlobeSurface(land: Land) {
     },
     dispose() {
       material.dispose();
+      paintMap.dispose();
       overview.texture.dispose();
       detail.texture.dispose();
     }

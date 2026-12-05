@@ -1,0 +1,126 @@
+import { randomUUID } from "node:crypto";
+import { CONFIRMED_PAGE_SIZE, HOLD_MINUTES } from "@/lib/drawing";
+import type { DraftState, Drawing, PixelEntry } from "@/lib/drawing";
+import { DrawingError } from "@/lib/drawing-store";
+import { COLUMNS } from "@/lib/pixel-grid";
+import { PIXEL_PRICE_CENTS } from "@/lib/pixel-paint";
+
+// A small sample of already-owned cells near the globe's opening viewpoint.
+const SAMPLE_ORIGIN = { column: 1416, row: 360 };
+const SAMPLE_COLORS = [
+  [null, "#f9da65", "#f9da65"],
+  ["#63c9f4", "#63c9f4", null],
+  [null, "#ab8cff", null]
+] as const;
+
+type Draft = Pick<DraftState, "pixels" | "revision">;
+type Reservation = { drawing: Drawing; pixels: PixelEntry[] };
+
+export function createMockDrawingStore(now = Date.now) {
+  const drafts = new Map<string, Draft>();
+  const reservations = new Map<string, Reservation>();
+  const held = new Map<number, Drawing>();
+  const owned = new Map<number, string>();
+
+  SAMPLE_COLORS.forEach((row, dy) => row.forEach((color, dx) => {
+    if (color) owned.set((SAMPLE_ORIGIN.row + dy) * COLUMNS + SAMPLE_ORIGIN.column + dx, color);
+  }));
+
+  function isHeld(drawing: Drawing) {
+    return drawing.state === "held" && Date.parse(drawing.expiresAt) > now();
+  }
+
+  function getDraft(owner: string): DraftState {
+    const draft = drafts.get(owner) ?? { pixels: [], revision: 0 };
+    const drawing = reservations.get(owner)?.drawing;
+    return {
+      enabled: true, mock: true, ...draft,
+      drawing: drawing ? { ...drawing, state: drawing.state === "held" && !isHeld(drawing) ? "expired" : drawing.state } : null
+    };
+  }
+
+  function writeDraft(owner: string, pixels: PixelEntry[], revision: number) {
+    drafts.set(owner, { pixels, revision: revision + 1 });
+    return getDraft(owner);
+  }
+
+  function expectRevision(draft: DraftState, revision: number) {
+    if (draft.revision !== revision) {
+      throw new DrawingError(409, "stale_draft", "This draft changed in another tab. Reload to see the saved version.");
+    }
+  }
+
+  function holdFor(owner: string, id: string) {
+    const reservation = reservations.get(owner);
+    if (reservation?.drawing.id !== id) throw new DrawingError(404, "hold_not_found", "This hold was not found.");
+    return reservation;
+  }
+
+  function releasePixels(reservation: Reservation) {
+    for (const [index] of reservation.pixels) {
+      if (held.get(index) === reservation.drawing) held.delete(index);
+    }
+  }
+
+  function activeHoldError() {
+    return new DrawingError(409, "active_hold", "Release the current hold before changing this drawing.");
+  }
+
+  return {
+    getDraft,
+    saveDraft(owner: string, pixels: PixelEntry[], revision: number) {
+      const current = getDraft(owner);
+      expectRevision(current, revision);
+      if (current.drawing?.state === "held") throw activeHoldError();
+      return writeDraft(owner, pixels, revision);
+    },
+    holdDrawing(owner: string, pixels: PixelEntry[], revision: number) {
+      if (!pixels.length) throw new DrawingError(400, "empty_drawing", "Paint at least one pixel before placing a hold.");
+      const current = getDraft(owner);
+      if (current.drawing?.state === "held") {
+        if (JSON.stringify(current.pixels) !== JSON.stringify(pixels)) throw activeHoldError();
+        return current;
+      }
+
+      expectRevision(current, revision);
+      const conflicts = pixels.flatMap(([index]) => {
+        const reservation = held.get(index);
+        return owned.has(index) || (reservation && isHeld(reservation)) ? [index] : [];
+      });
+      if (conflicts.length) {
+        throw new DrawingError(409, "unavailable_pixels", "Some pixels are held or already owned. No pixels were reserved.", conflicts);
+      }
+
+      const previous = reservations.get(owner);
+      if (previous) releasePixels(previous);
+      const drawing: Drawing = {
+        id: randomUUID(), state: "held", expiresAt: new Date(now() + HOLD_MINUTES * 60_000).toISOString(),
+        amountCents: pixels.length * PIXEL_PRICE_CENTS, count: pixels.length
+      };
+      reservations.set(owner, { drawing, pixels });
+      for (const [index] of pixels) held.set(index, drawing);
+      return writeDraft(owner, pixels, revision);
+    },
+    releaseDrawing(owner: string, id: string) {
+      const reservation = holdFor(owner, id);
+      if (reservation.drawing.state === "confirmed") throw new DrawingError(409, "confirmed", "Confirmed pixels are locked in this mock session.");
+      releasePixels(reservation);
+      reservation.drawing.state = "released";
+      return getDraft(owner);
+    },
+    confirmMockDrawing(owner: string, id: string) {
+      const reservation = holdFor(owner, id);
+      if (reservation.drawing.state === "confirmed") return getDraft(owner);
+      if (!isHeld(reservation.drawing)) throw new DrawingError(409, "inactive_hold", "This drawing no longer has an active hold.");
+      releasePixels(reservation);
+      for (const [index, color] of reservation.pixels) owned.set(index, color);
+      reservation.drawing.state = "confirmed";
+      return writeDraft(owner, [], getDraft(owner).revision);
+    },
+    listConfirmedPixels(after: number) {
+      const results = [...owned].filter(([index]) => index > after).sort(([a], [b]) => a - b);
+      const pixels = results.slice(0, CONFIRMED_PAGE_SIZE);
+      return { pixels, next: results.length > CONFIRMED_PAGE_SIZE ? pixels[pixels.length - 1][0] : null };
+    }
+  };
+}
