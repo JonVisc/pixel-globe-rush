@@ -15,7 +15,7 @@ test("the globe offers Paint Mode for an unowned paintable cell", async ({ page 
   const details = page.getByRole("complementary", { name: "Location information" });
   const closeDetails = details.getByRole("button", { name: "Close location details" });
   await page.goto("/");
-  await globe.click();
+  await selectGlobeCellFromMap(page, 1425, 387);
   await expect(details.getByText(/falls outside the land/)).toBeVisible();
   await expect(prompt).toBeHidden();
   await closeDetails.click();
@@ -42,7 +42,7 @@ test("the globe offers Paint Mode for an unowned paintable cell", async ({ page 
   await expect(details).toBeHidden();
   await expect(page.locator(".paint-mode-banner")).toHaveText("Paint mode · Selected pixel 1478:390");
   await expect(page.getByRole("button", { name: "Paint", exact: true })).toHaveAttribute("aria-pressed", "true");
-  await expect(page.getByRole("button", { name: "Review drawing" })).toBeDisabled();
+  await expect(page.getByRole("button", { name: "Checkout", exact: true })).toBeDisabled();
 
   await expect(page.locator(".globe-wrap")).toHaveClass(/is-painting/);
   await globe.click();

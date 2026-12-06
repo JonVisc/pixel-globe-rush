@@ -7,7 +7,7 @@ test("a coastal brush stroke keeps eligible cells through undo, redo, and reload
   const zoom = 128;
   const paintCount = page.locator(".paint-count");
   const paint = page.getByRole("button", { name: "Paint", exact: true });
-  const review = page.getByRole("button", { name: "Review drawing" });
+  const review = page.getByRole("button", { name: "Checkout", exact: true });
   const dialog = page.getByRole("dialog");
 
   async function savedPixels(): Promise<PixelEntry[]> {
@@ -110,7 +110,7 @@ test("the real drawing review offers no timed reservation", async ({ page }) => 
   await page.goto("/");
   await expect(page.locator(".globe-wrap canvas")).toBeVisible();
   await page.getByRole("button", { name: "Paint", exact: true }).click();
-  await page.getByRole("button", { name: "Review drawing" }).click();
+  await page.getByRole("button", { name: "Checkout", exact: true }).click();
   const dialog = page.getByRole("dialog");
   await expect(dialog.getByText("$1.00 USD", { exact: true })).toBeVisible();
   await expect(dialog.getByText("Online checkout is still in development.")).toBeVisible();

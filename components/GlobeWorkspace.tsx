@@ -23,6 +23,7 @@ import { MAX_DRAWING_PIXELS } from "@/lib/drawing";
 import type { PixelEntry } from "@/lib/drawing";
 import type { OwnedPixelSelection } from "@/lib/pixel-content";
 import { MAX_SHARED_GLOBE_ANGLE, purchaseFrame } from "@/lib/purchase-share";
+import type { GlobeOrigin } from "@/lib/globe-origin";
 
 const PixelGlobe = dynamic(() => import("@/components/PixelGlobe"), {
   ssr: false,
@@ -38,7 +39,7 @@ function isEditingField(target: EventTarget | null) {
     (target.isContentEditable || target.closest("input, textarea, select, [role='textbox']") !== null);
 }
 
-export default function GlobeWorkspace({ sharedPixels }: { sharedPixels?: PixelEntry[] }) {
+export default function GlobeWorkspace({ sharedPixels, origin }: { sharedPixels?: PixelEntry[]; origin?: GlobeOrigin }) {
   const [view, setView] = useState<View>("globe");
   const [selected, setSelected] = useState<PixelCell | null>(null);
   const [dismissedPaintPrompt, setDismissedPaintPrompt] = useState<string | null>(null);
@@ -327,6 +328,7 @@ export default function GlobeWorkspace({ sharedPixels }: { sharedPixels?: PixelE
           </Link>
         </h1>
         <div className="topbar-tools">
+          <Link className="about-link" href="/why">Why</Link>
           <BuyerAccountMenu />
           <button type="button" className="paint-toggle" ref={paintToggle} aria-pressed={paintMode}
             onClick={(event) => {
@@ -343,7 +345,7 @@ export default function GlobeWorkspace({ sharedPixels }: { sharedPixels?: PixelE
       <section className="workspace" ref={workspace} tabIndex={-1} aria-label="Explore Earth" onPointerUpCapture={logPointerRelease}>
         {view === "globe" ? (
           <PixelGlobe key={resetCount} onSelect={select} selected={selected} offset={offset} painted={visiblePaint}
-            highlights={highlights} paintInput={paintInput} purchase={purchase} />
+            highlights={highlights} paintInput={paintInput} purchase={purchase} origin={origin} />
         ) : <EqualAreaMap onSelect={select} selected={selected} offset={offset} painted={visiblePaint}
           highlights={highlights} paintInput={paintInput} purchaseFrame={purchase?.frame.map} />}
 
@@ -356,7 +358,7 @@ export default function GlobeWorkspace({ sharedPixels }: { sharedPixels?: PixelE
               color={paintColor} setColor={setPaintColor} count={draft.painted.size} canUndo={draft.canUndo}
               undo={undo} canRedo={draft.canRedo} redo={redo} storageError={draft.storageError} onReview={() => setReviewing(true)}
               canReview={draft.painted.size > 0 || database.drawing?.state === "confirmed"} editBlocked={editBlocked} note={paintNote}
-              hasOverlap={database.hasOverlap && !reviewing}
+              hasOverlap={database.hasOverlap && !reviewing} onClear={draft.clearSelection}
               onExit={() => {
                 changePaintMode(false);
                 paintToggle.current?.focus();

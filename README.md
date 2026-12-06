@@ -25,6 +25,7 @@ Run `npx playwright install chromium` once, then `npm run test:browser` for the 
 - **Globe** · Drag to rotate and scroll to zoom. Individual cells and sharper coastlines appear at close zoom. Select a cell to highlight it and center the globe on it. The 3D view requires WebGL 2.
 - **Equal-area map** · Use the scroll wheel or zoom buttons to show individual cells, and drag to pan at higher zoom. Select **World view** to reset the map. With the map focused, use the arrow keys to move one cell at a time.
 - Switch views to carry the selection with you. The information panel shows the cell immediately and fills in geographic context as it becomes available.
+- The home globe opens over the visitor’s approximate country when available. The server uses Vercel’s country hint or the region in the browser’s language preferences.
 
 ## Paint pixels
 
@@ -34,7 +35,7 @@ While painting or reviewing a saved draft, you’ll see a private notice if anot
 
 While Paint is active, press **Cmd/Ctrl+Z** to undo, **Cmd/Ctrl+Shift+Z** or **Ctrl+Y** to redo, and **B**, **E**, or **H** for Brush, Eraser, or Move. Hold **Space** while dragging to move the view temporarily, then release to resume your previous tool.
 
-The selected color fills the land portion of each pixel. Water blends the selected color equally with a blue tint. **Review drawing** shows the color counts and a $1.00 USD per-pixel estimate. Online checkout is still in development. Confirmed colors appear in both views and cannot be repainted.
+The selected color fills the land portion of each pixel. Water blends the selected color equally with a blue tint. **Checkout** opens drawing review with color counts and a $1.00 USD per-pixel estimate. Online checkout is still in development. **Clear Selection** removes the current draft. Choose **Undo** to restore it. Confirmed colors appear in both views and cannot be repainted.
 
 Select a purchased pixel to see its statement and website. Gold highlights the owner’s pixels with matching content, and blue highlights their other pixels. Signed-in owners can choose **Add content** or **Edit content**, then click more of their pixels or select a matching group before saving. Clearing both fields removes the content from the selected pixels.
 
@@ -58,7 +59,7 @@ The database stores the verified account ID and a separate public owner ID. Mock
 
 ### Mock drawing data
 
-Run `PIXEL_DRAWING_MOCK=1 npm run dev` to test painting, drafts, conflicts, and simulated purchases without connecting to PostgreSQL. The mock seeds a 3×3 color grid on the Senegal coast near cell `1482:387`. Colored cells in that sample are already owned and uncolored cells are available. Open **Review drawing**, choose **Start mock checkout**, then choose **Confirm mock payment**.
+Run `PIXEL_DRAWING_MOCK=1 npm run dev` to test painting, drafts, conflicts, and simulated purchases without connecting to PostgreSQL. The mock seeds a 3×3 color grid on the Senegal coast near cell `1482:387`. Colored cells in that sample are already owned and uncolored cells are available. Choose **Checkout**, then **Start mock checkout** and **Confirm mock payment**.
 
 Mock ownership and holds reset when the dev server restarts. Mock drafts use separate browser storage and a separate session cookie. Production always uses PostgreSQL when configured.
 

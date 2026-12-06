@@ -29,13 +29,26 @@ test("a phone-sized map supports pinch zoom, touch painting, undo, and drawing r
   await page.touchscreen.tap(center.x, center.y);
   await expect(page.locator(".paint-count")).toHaveText("1 pixel");
 
-  const review = page.getByRole("button", { name: "Review drawing" });
+  const review = page.getByRole("button", { name: "Checkout", exact: true });
   const reviewBox = await review.boundingBox();
   expect(reviewBox?.height).toBeGreaterThanOrEqual(44);
   await review.tap();
   const dialog = page.getByRole("dialog", { name: "Review drawing" });
   await expect(dialog.getByText("$1.00 USD", { exact: true })).toBeVisible();
   await dialog.getByRole("button", { name: "Keep painting" }).tap();
+  const actions = page.locator(".paint-actions");
+  await expect(actions.getByRole("button")).toHaveText(["Checkout", "Clear Selection", "Exit Paint"]);
+  const clear = actions.getByRole("button", { name: "Clear Selection" });
+  await clear.tap();
+  await expect(clear).toBeDisabled();
+  await expect(review).toBeDisabled();
+  await expect.poll(async () => (await (await page.request.get("/api/drawing")).json()).pixels).toEqual([]);
   await page.getByRole("button", { name: "Undo", exact: true }).tap();
+  await expect(page.locator(".paint-count")).toHaveText("1 pixel");
+  await expect(review).toBeEnabled();
+  await clear.tap();
+  await expect.poll(async () => (await (await page.request.get("/api/drawing")).json()).pixels).toEqual([]);
+  await page.reload();
+  await page.getByRole("button", { name: "Paint", exact: true }).tap();
   await expect(review).toBeDisabled();
 });

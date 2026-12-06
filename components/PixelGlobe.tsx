@@ -17,6 +17,7 @@ import type { PixelHighlights } from "@/lib/pixel-content";
 import type { PaintedPixels, PaintInput } from "@/lib/pixel-paint";
 import { purchaseGlobeAltitude } from "@/lib/purchase-share";
 import type { PurchaseFrame } from "@/lib/purchase-share";
+import type { GlobeOrigin } from "@/lib/globe-origin";
 
 type Props = {
   onSelect: (cell: PixelCell) => void;
@@ -26,10 +27,11 @@ type Props = {
   highlights?: PixelHighlights;
   paintInput?: PaintInput;
   purchase?: { indices: number[]; frame: PurchaseFrame };
+  origin?: GlobeOrigin;
 };
 const HOME_VIEW = { lat: 18, lng: -25 };
 
-export default function PixelGlobe({ onSelect, selected, offset, painted, highlights, paintInput, purchase }: Props) {
+export default function PixelGlobe({ onSelect, selected, offset, painted, highlights, paintInput, purchase, origin = HOME_VIEW }: Props) {
   const globeRef = useRef<GlobeMethods | undefined>(undefined);
   const container = useRef<HTMLDivElement>(null);
   const paintPointer = useRef<number | null>(null);
@@ -125,7 +127,7 @@ export default function PixelGlobe({ onSelect, selected, offset, painted, highli
       globe.pointOfView({ lat, lng, altitude: purchaseGlobeAltitude(purchase.frame.globe, aspect, overviewAltitude) }, 0);
       framedPurchase.current = purchase.frame;
     } else if (previousOverview === undefined) {
-      globe.pointOfView({ ...HOME_VIEW, altitude: overviewAltitude }, 0);
+      globe.pointOfView({ ...origin, altitude: overviewAltitude }, 0);
     } else if (overviewAltitude !== previousOverview && Math.abs(currentView.altitude - previousOverview) < 0.01) {
       globe.pointOfView({ ...currentView, altitude: overviewAltitude }, 0);
     }
@@ -140,7 +142,7 @@ export default function PixelGlobe({ onSelect, selected, offset, painted, highli
       stopCamera();
       surface.select(-1, -1, { x: 0, y: 0, z: 0 });
     }
-  }, [aspect, centerGlobe, purchase, ready, selectedLat, selectedLon, selectedCol, selectedRow, stopCamera, surface, overviewAltitude]);
+  }, [aspect, centerGlobe, origin, purchase, ready, selectedLat, selectedLon, selectedCol, selectedRow, stopCamera, surface, overviewAltitude]);
 
   useLayoutEffect(() => {
     const globe = globeRef.current;

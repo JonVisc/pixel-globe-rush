@@ -16,7 +16,7 @@ test("buyers can review and start checkout while another draft overlaps", async 
     page.getByRole("button", { name: "Paint", exact: true }).click()
   ]);
   const notice = page.getByText("Someone else is drafting in this area.", { exact: true });
-  const review = page.getByRole("button", { name: "Review drawing" });
+  const review = page.getByRole("button", { name: "Checkout", exact: true });
   await expect(review).toBeEnabled();
   await expect(notice).toHaveCount(0);
 

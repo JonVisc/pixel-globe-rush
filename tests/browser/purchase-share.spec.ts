@@ -28,7 +28,7 @@ test("a buyer can copy their confirmed purchase link and an anonymous visitor ca
     await page.goto("/");
     await context.grantPermissions(["clipboard-read", "clipboard-write"]);
     await page.getByRole("button", { name: "Paint", exact: true }).click();
-    await page.getByRole("button", { name: "Review drawing" }).click();
+    await page.getByRole("button", { name: "Checkout", exact: true }).click();
     await expect(page.getByRole("button", { name: "Shareable Link" })).toHaveCount(0);
     await page.getByRole("button", { name: "Confirm mock payment" }).click();
     await page.getByRole("button", { name: "Shareable Link" }).click();

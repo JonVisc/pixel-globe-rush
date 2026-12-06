@@ -34,6 +34,7 @@ type Props = {
   redo: () => void;
   storageError: boolean;
   onReview: () => void;
+  onClear: () => void;
   onExit: () => void;
   canReview: boolean;
   editBlocked: boolean;
@@ -47,7 +48,7 @@ function DraftOverlapNotice() {
 
 export default function PaintTools({
   tool, setTool, size, setSize, color, setColor, count, canUndo, undo, canRedo, redo, storageError, onReview,
-  canReview, editBlocked, hasOverlap, note, onExit
+  canReview, editBlocked, hasOverlap, note, onClear, onExit
 }: Props) {
   const [usesCommandKey, setUsesCommandKey] = useState(false);
 
@@ -105,10 +106,11 @@ export default function PaintTools({
           <input type="color" value={color} disabled={editBlocked} aria-label="Custom paint color" title="Custom paint color" onChange={(event) => chooseColor(event.target.value)} />
         </div>
         <span className="paint-count">{count ? `${count.toLocaleString("en-US")} ${count === 1 ? "pixel" : "pixels"}` : tool === "move" ? "Drag to move" : tool === "eraser" ? "Drag to erase" : "Drag to paint"}</span>
-        <div className="paint-actions">
-          <button type="button" onClick={onExit}>Exit Paint</button>
-          <button type="button" className="paint-primary" onClick={onReview} disabled={!canReview}>Review drawing</button>
-        </div>
+      </div>
+      <div className="paint-actions">
+        <button type="button" className="paint-primary" onClick={onReview} disabled={!canReview}>Checkout</button>
+        <button type="button" className="paint-clear" onClick={onClear} disabled={!count || editBlocked}>Clear Selection</button>
+        <button type="button" className="paint-exit" onClick={onExit}>Exit Paint</button>
       </div>
     </section>
   );

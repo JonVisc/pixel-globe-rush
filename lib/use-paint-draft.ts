@@ -170,6 +170,17 @@ export function usePaintDraft(color: string | null, size: BrushSize, { paintMode
   const undo = useCallback(() => moveInHistory("undo"), [moveInHistory]);
   const redo = useCallback(() => moveInHistory("redo"), [moveInHistory]);
 
+  function clearSelection() {
+    input.end();
+    if (!current.current.size) return;
+    history.record(new Map(current.current));
+    current.current.clear();
+    setAvailability(history.available());
+    setSkippedWater(false);
+    publish();
+    save();
+  }
+
   function startMockCheckout() {
     input.end();
     database.changeHold("POST", readLocal());
@@ -196,7 +207,7 @@ export function usePaintDraft(color: string | null, size: BrushSize, { paintMode
     skippedWater && color !== null ? "Paint is available on land and its immediate neighbors." : undefined;
 
   return {
-    painted, visiblePaint, input, ...availability, undo, redo, storageError, database, startMockCheckout, releaseHold, confirmMock,
+    painted, visiblePaint, input, ...availability, undo, redo, clearSelection, storageError, database, startMockCheckout, releaseHold, confirmMock,
     brushReady: Boolean(eligible), eligible, eligibilityNote, prepareSignIn
   };
 }
