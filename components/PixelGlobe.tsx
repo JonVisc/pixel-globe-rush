@@ -11,6 +11,7 @@ import type { PixelCell } from "@/lib/pixel-grid";
 import { isPixelDrag, pointerTravel } from "@/lib/pixel-gesture";
 import { logPixelInteraction } from "@/lib/pixel-logging";
 import { loadLand } from "@/lib/land";
+import type { PixelHighlights } from "@/lib/pixel-content";
 import type { PaintedPixels, PaintInput } from "@/lib/pixel-paint";
 
 type Props = {
@@ -18,11 +19,12 @@ type Props = {
   selected: PixelCell | null;
   offset: [number, number];
   painted: PaintedPixels;
+  highlights?: PixelHighlights;
   paintInput?: PaintInput;
 };
 const HOME_VIEW = { lat: 18, lng: -25 };
 
-export default function PixelGlobe({ onSelect, selected, offset, painted, paintInput }: Props) {
+export default function PixelGlobe({ onSelect, selected, offset, painted, highlights, paintInput }: Props) {
   const globeRef = useRef<GlobeMethods | undefined>(undefined);
   const container = useRef<HTMLDivElement>(null);
   const paintPointer = useRef<number | null>(null);
@@ -135,6 +137,10 @@ export default function PixelGlobe({ onSelect, selected, offset, painted, paintI
   useLayoutEffect(() => {
     surface?.paint(painted);
   }, [painted, surface]);
+
+  useLayoutEffect(() => {
+    surface?.highlight(highlights);
+  }, [highlights, surface]);
 
   useLayoutEffect(() => {
     if (ready && globeRef.current) globeRef.current.controls().enableRotate = !isPainting;

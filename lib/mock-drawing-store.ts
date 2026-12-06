@@ -4,6 +4,7 @@ import type { DraftState, Drawing, PixelEntry } from "@/lib/drawing";
 import { DrawingError } from "@/lib/drawing-store";
 import { COLUMNS } from "@/lib/pixel-grid";
 import { PIXEL_PRICE_CENTS } from "@/lib/pixel-paint";
+import type { OwnedPixelSelection, PixelContent } from "@/lib/pixel-content";
 
 // A small sample of already-owned cells near the globe's opening viewpoint.
 const SAMPLE_ORIGIN = { column: 1482, row: 387 };
@@ -15,15 +16,23 @@ const SAMPLE_COLORS = [
 
 type Draft = Pick<DraftState, "pixels" | "revision">;
 type Reservation = { drawing: Drawing; pixels: PixelEntry[] };
+type OwnedPixel = { color: string; owner: string; content: PixelContent | null };
 
 export function createMockDrawingStore(now = Date.now) {
   const drafts = new Map<string, Draft>();
   const reservations = new Map<string, Reservation>();
   const held = new Map<number, Drawing>();
-  const owned = new Map<number, string>();
+  const owned = new Map<number, OwnedPixel>();
+  const publicIds = new Map<string, string>();
 
   SAMPLE_COLORS.forEach((row, dy) => row.forEach((color, dx) => {
-    if (color) owned.set((SAMPLE_ORIGIN.row + dy) * COLUMNS + SAMPLE_ORIGIN.column + dx, color);
+    if (color) {
+      const owner = dy === 2 ? "mock-gallery" : "mock-coast";
+      const statement = dy === 0 ? "A view of the Senegal coast" : dy === 1 ? "Atlantic neighbors" : "";
+      owned.set((SAMPLE_ORIGIN.row + dy) * COLUMNS + SAMPLE_ORIGIN.column + dx, {
+        color, owner, content: statement ? { statement, websiteUrl: "" } : null
+      });
+    }
   }));
 
   function isHeld(drawing: Drawing) {
@@ -113,14 +122,40 @@ export function createMockDrawingStore(now = Date.now) {
       if (reservation.drawing.state === "confirmed") return getDraft(owner);
       if (!isHeld(reservation.drawing)) throw new DrawingError(409, "inactive_hold", "This drawing no longer has an active hold.");
       releasePixels(reservation);
-      for (const [index, color] of reservation.pixels) owned.set(index, color);
+      for (const [index, color] of reservation.pixels) owned.set(index, { color, owner, content: null });
       reservation.drawing.state = "confirmed";
       return writeDraft(owner, [], getDraft(owner).revision);
     },
     listConfirmedPixels(after: number) {
       const results = [...owned].filter(([index]) => index > after).sort(([a], [b]) => a - b);
-      const pixels = results.slice(0, CONFIRMED_PAGE_SIZE);
+      const pixels = results.slice(0, CONFIRMED_PAGE_SIZE).map(([index, pixel]): PixelEntry => [index, pixel.color]);
       return { pixels, next: results.length > CONFIRMED_PAGE_SIZE ? pixels[pixels.length - 1][0] : null };
+    },
+    getOwnedPixelSelection(index: number, viewer?: string): OwnedPixelSelection | null {
+      const pixel = owned.get(index);
+      if (!pixel) return null;
+      let ownerPublicId = publicIds.get(pixel.owner);
+      if (!ownerPublicId) {
+        ownerPublicId = randomUUID();
+        publicIds.set(pixel.owner, ownerPublicId);
+      }
+      const matching: number[] = [];
+      const other: number[] = [];
+      for (const [candidate, record] of owned) {
+        if (record.owner !== pixel.owner) continue;
+        const matches = pixel.content && record.content?.statement === pixel.content.statement &&
+          record.content?.websiteUrl === pixel.content.websiteUrl;
+        (candidate === index || matches ? matching : other).push(candidate);
+      }
+      matching.sort((a, b) => a - b);
+      other.sort((a, b) => a - b);
+      return { ownerPublicId, content: pixel.content, matching, other, canEdit: viewer === pixel.owner };
+    },
+    editOwnedPixelContent(owner: string, indices: number[], content: PixelContent | null) {
+      if (!indices.every((index) => owned.get(index)?.owner === owner)) {
+        throw new DrawingError(403, "pixel_not_owned", "You can edit content only on pixels you own.");
+      }
+      for (const index of indices) owned.get(index)!.content = content;
     }
   };
 }

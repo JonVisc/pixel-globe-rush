@@ -34,6 +34,8 @@ While Paint is active, press **Cmd/Ctrl+Z** to undo, **Cmd/Ctrl+Shift+Z** or **C
 
 The selected color fills the land portion of each pixel. Water blends the selected color equally with a blue tint. **Review drawing** shows the color counts and a $1.00 USD per-pixel estimate. Online checkout is still in development. Confirmed colors appear in both views and cannot be repainted.
 
+Select a purchased pixel to see its statement and website. Gold highlights the owner’s pixels with matching content, and blue highlights their other pixels. Signed-in owners can choose **Add content** or **Edit content**, then click more of their pixels or select a matching group before saving. Clearing both fields removes the content from the selected pixels.
+
 ## PostgreSQL setup
 
 1. Create a PostgreSQL database for Pixel Globe Rush.

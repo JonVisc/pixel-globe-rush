@@ -1,6 +1,6 @@
 # Pixel Globe Rush implementation plan
 
-**Schema status** — The Step 3 ownership changes are approved. Later payment and content migrations follow their respective implementation steps.
+**Schema status** — The Step 3 ownership and Step 4 pixel content changes are approved. Payment migrations follow their implementation steps.
 
 ## Player experience
 

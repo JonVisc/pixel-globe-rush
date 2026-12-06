@@ -9,6 +9,7 @@ import { parseDrawingPixels } from "@/lib/drawing";
 import type { PixelEntry } from "@/lib/drawing";
 import { confirmDrawing, DrawingError, getDraft, holdDrawing, listConfirmedPixels, releaseDrawing, saveDraft } from "@/lib/drawing-store";
 import { findSignedInOwner, linkDrawingOwner } from "@/lib/drawing-owner";
+import { editOwnedPixelContent, getOwnedPixelSelection } from "@/lib/pixel-content-store";
 
 test("drawing input rejects duplicate or invalid pixels and sorts the accepted selection", () => {
   assert.deepEqual(parseDrawingPixels([[2, "#FF8B38"], [1, "#123456"]]), [[1, "#123456"], [2, "#ff8b38"]]);
@@ -160,4 +161,55 @@ test("existing drafts and paid claims survive the owner migration and sign-in", 
   await assert.rejects(linkDrawingOwner(pool, subject, conflict), hasCode("draft_link_conflict"));
   assert.deepEqual((await getDraft(pool, conflict)).pixels, [[1053, teal]]);
   assert.deepEqual((await getDraft(pool, guest, subject)).pixels, selection(1052, 1053));
+});
+
+test("PostgreSQL groups content across purchases and isolates single-pixel and bulk edits", {
+  skip: !testDatabase && "Set TEST_DATABASE_URL to exercise a real PostgreSQL database"
+}, async (t) => {
+  const pool = await isolatedDatabase(t);
+  await migrateOwners(pool);
+  const subject = "clerk:pixel-editor";
+  const editor = await linkDrawingOwner(pool, subject, undefined);
+  const first = await holdDrawing(pool, editor.id, selection(1061, 1062), 0, subject);
+  assert(first.drawing);
+  await confirmDrawing(pool, first.drawing.id, "content-first", 200);
+  const otherSubject = "clerk:other-pixel-editor";
+  const neighbor = await linkDrawingOwner(pool, otherSubject, undefined);
+  const third = await holdDrawing(pool, neighbor.id, selection(1065), 0, otherSubject);
+  assert(third.drawing);
+  await confirmDrawing(pool, third.drawing.id, "content-other", 100);
+
+  await pool.query(await readFile(new URL("../db/migrations/003-pixel-content.sql", import.meta.url), "utf8"));
+  assert.deepEqual(await getOwnedPixelSelection(pool, 1061), {
+    ownerPublicId: editor.publicId, content: null, canEdit: false, matching: [1061], other: [1062]
+  });
+
+  const draft = await getDraft(pool, editor.id, subject);
+  const second = await holdDrawing(pool, editor.id, selection(2011, 2012), draft.revision, subject);
+  assert(second.drawing);
+  assert.equal(await getOwnedPixelSelection(pool, 2011, subject), null);
+  const coast = { statement: "Coastal spots", websiteUrl: "https://example.com/" };
+  await assert.rejects(editOwnedPixelContent(pool, subject, [2011], coast), hasCode("pixel_not_owned"));
+  await confirmDrawing(pool, second.drawing.id, "content-second", 200);
+
+  await editOwnedPixelContent(pool, subject, [1061, 1062], coast);
+  await editOwnedPixelContent(pool, subject, [2011], coast);
+  await editOwnedPixelContent(pool, otherSubject, [1065], coast);
+  assert.deepEqual(await getOwnedPixelSelection(pool, 2011, subject), {
+    ownerPublicId: editor.publicId, content: coast, canEdit: true, matching: [1061, 1062, 2011], other: [2012]
+  });
+  assert.equal((await getOwnedPixelSelection(pool, 2011, otherSubject))?.canEdit, false);
+  assert.deepEqual((await pool.query("SELECT count(*)::integer AS count FROM pixel_content WHERE owner_id = $1", [editor.id])).rows, [{ count: 1 }]);
+
+  const changed = { statement: "Single edit", websiteUrl: "" };
+  await assert.rejects(editOwnedPixelContent(pool, subject, [1061, 1065], changed), hasCode("pixel_not_owned"));
+  assert.deepEqual((await getOwnedPixelSelection(pool, 1061))?.content, coast);
+  await editOwnedPixelContent(pool, subject, [1061], changed);
+  assert.deepEqual((await getOwnedPixelSelection(pool, 1061))?.matching, [1061]);
+  assert.deepEqual((await getOwnedPixelSelection(pool, 1062))?.matching, [1062, 2011]);
+
+  await editOwnedPixelContent(pool, subject, [1062, 2011], null);
+  assert.deepEqual((await getOwnedPixelSelection(pool, 1062))?.matching, [1062]);
+  assert.equal((await getOwnedPixelSelection(pool, 2011))?.content, null);
+  assert.deepEqual((await listConfirmedPixels(pool, -1)).pixels, selection(1061, 1062, 1065, 2011, 2012));
 });

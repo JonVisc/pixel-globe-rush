@@ -1,9 +1,11 @@
-import { CanvasTexture, DataTexture, LinearFilter, MeshPhongMaterial, SRGBColorSpace } from "three";
+import { CanvasTexture, DataTexture, LinearFilter, MeshPhongMaterial, RedFormat, SRGBColorSpace } from "three";
 import { drawLand } from "@/lib/land";
 import type { loadLand } from "@/lib/land";
 import { pixelRgb, WATER_TINT } from "@/lib/pixel-paint";
 import type { PaintedPixels } from "@/lib/pixel-paint";
 import { COLUMNS, ROWS, wrapUnit } from "@/lib/pixel-grid";
+import { CONTENT_GROUP_COLOR, OWNER_GROUP_COLOR } from "@/lib/pixel-content";
+import type { PixelHighlights } from "@/lib/pixel-content";
 
 type Direction = { x: number; y: number; z: number };
 type Land = Awaited<ReturnType<typeof loadLand>>;
@@ -51,6 +53,9 @@ export function createGlobeSurface(land: Land) {
   const paintMap = new DataTexture(paintBytes, PAINT_TEXTURE_WIDTH, PAINT_TEXTURE_HEIGHT);
   paintMap.needsUpdate = true;
   const hasPaint = { value: false };
+  const highlightBytes = new Uint8Array(PAINT_TEXTURE_WIDTH * PAINT_TEXTURE_HEIGHT);
+  const highlightMap = new DataTexture(highlightBytes, PAINT_TEXTURE_WIDTH, PAINT_TEXTURE_HEIGHT, RedFormat);
+  const hasGroups = { value: false };
   let lastPaint: PaintedPixels = new Map();
   const selectedCell = { value: { x: -1, y: -1 } };
   const selectedDirection = { value: { x: 0, y: 0, z: 0 } };
@@ -60,6 +65,8 @@ export function createGlobeSurface(land: Land) {
   material.onBeforeCompile = (shader) => {
     shader.uniforms.paintMap = { value: paintMap };
     shader.uniforms.hasPaint = hasPaint;
+    shader.uniforms.highlightMap = { value: highlightMap };
+    shader.uniforms.hasGroups = hasGroups;
     shader.uniforms.selectedCell = selectedCell;
     shader.uniforms.selectedDirection = selectedDirection;
     shader.uniforms.coastMap = { value: detail.texture };
@@ -75,6 +82,8 @@ export function createGlobeSurface(land: Land) {
         varying vec3 gridPosition;
         uniform sampler2D paintMap;
         uniform bool hasPaint;
+        uniform sampler2D highlightMap;
+        uniform bool hasGroups;
         uniform vec2 selectedCell;
         uniform vec3 selectedDirection;
         uniform sampler2D coastMap;
@@ -103,10 +112,11 @@ export function createGlobeSurface(land: Land) {
           worldX * ${COLUMNS}.0,
           clamp((1.0 - direction.y) * 0.5 * ${ROWS}.0, 0.0, ${ROWS}.0 - 0.0001)
         );
+        ivec2 index = ivec2(floor(cell));
+        int pixelIndex = index.y * ${COLUMNS} + index.x;
+        ivec2 texel = ivec2(pixelIndex % ${PAINT_TEXTURE_WIDTH}, pixelIndex / ${PAINT_TEXTURE_WIDTH});
         if (hasPaint) {
-          ivec2 index = ivec2(floor(cell));
-          int pixelIndex = index.y * ${COLUMNS} + index.x;
-          vec4 paintColor = texelFetch(paintMap, ivec2(pixelIndex % ${PAINT_TEXTURE_WIDTH}, pixelIndex / ${PAINT_TEXTURE_WIDTH}), 0);
+          vec4 paintColor = texelFetch(paintMap, texel, 0);
           if (paintColor.a > 0.0) {
             // The coast textures encode water at #09 and land at #28 in the red channel.
             // The sampler returns linear light, including its antialiased coastline.
@@ -133,7 +143,16 @@ export function createGlobeSurface(land: Land) {
         float cellDetail = 1.0 - smoothstep(0.075, 0.2, max(pixel.x, pixel.y));
         vec2 edge = min(fract(cell), 1.0 - fract(cell)) / pixel;
         float border = 1.0 - smoothstep(0.0, 1.25, min(edge.x, edge.y));
-        float highlight = all(equal(floor(cell), selectedCell)) ? mix(0.26, 0.95, border) : 0.0;
+        if (hasGroups) {
+          float group = texelFetch(highlightMap, texel, 0).r;
+          if (group > 0.0) {
+            vec3 groupColor = group > 0.75
+              ? vec3(${pixelRgb(CONTENT_GROUP_COLOR).join(".0, ")}.0) / 255.0
+              : vec3(${pixelRgb(OWNER_GROUP_COLOR).join(".0, ")}.0) / 255.0;
+            outgoingLight = mix(outgoingLight, sRGBTransferEOTF(vec4(groupColor, 1.0)).rgb, mix(0.07, 0.82, border));
+          }
+        }
+        float highlight = all(equal(floor(cell), selectedCell)) ? mix(hasGroups ? 0.0 : 0.26, 0.95, border) : 0.0;
         outgoingLight = mix(outgoingLight, vec3(1.0, 0.77, 0.31), mix(marker, highlight, cellDetail));
         #include <opaque_fragment>`);
   };
@@ -156,6 +175,14 @@ export function createGlobeSurface(land: Land) {
       if (paintMap.updateRanges.length) paintMap.needsUpdate = true;
       lastPaint = pixels;
       hasPaint.value = pixels.size > 0;
+    },
+    highlight(groups?: PixelHighlights) {
+      hasGroups.value = Boolean(groups?.matching.length || groups?.other.length);
+      if (!groups) return;
+      highlightBytes.fill(0);
+      for (const index of groups.other) highlightBytes[index] = 128;
+      for (const index of groups.matching) highlightBytes[index] = 255;
+      highlightMap.needsUpdate = true;
     },
     select(col: number, row: number, direction: Direction) {
       selectedCell.value = { x: col, y: row };
@@ -186,6 +213,7 @@ export function createGlobeSurface(land: Land) {
     dispose() {
       material.dispose();
       paintMap.dispose();
+      highlightMap.dispose();
       overview.texture.dispose();
       detail.texture.dispose();
     }

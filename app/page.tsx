@@ -2,9 +2,10 @@
 
 import dynamic from "next/dynamic";
 import Link from "next/link";
-import { useCallback, useEffect, useLayoutEffect, useRef, useState } from "react";
+import { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState } from "react";
 import type { PointerEvent } from "react";
 import EqualAreaMap from "@/components/EqualAreaMap";
+import PixelContentEditor from "@/components/PixelContentEditor";
 import { BuyerAccountMenu } from "@/components/BuyerAccount";
 import PaintTools, { DrawingReview } from "@/components/PaintTools";
 import type { PaintTool } from "@/components/PaintTools";
@@ -17,6 +18,8 @@ import { wikipediaLocalityLink } from "@/lib/place-info";
 import type { PlaceInfo } from "@/lib/place-info";
 import type { BrushSize } from "@/lib/pixel-paint";
 import { usePaintDraft } from "@/lib/use-paint-draft";
+import { MAX_DRAWING_PIXELS } from "@/lib/drawing";
+import type { OwnedPixelSelection } from "@/lib/pixel-content";
 
 const PixelGlobe = dynamic(() => import("@/components/PixelGlobe"), {
   ssr: false,
@@ -46,6 +49,9 @@ export default function Home() {
   const [brushSize, setBrushSize] = useState<BrushSize>(1);
   const [paintColor, setPaintColor] = useState("#ff8b38");
   const [reviewing, setReviewing] = useState(false);
+  const [ownedLookup, setOwnedLookup] = useState<{ index: number; selection: OwnedPixelSelection | null; failed?: true } | null>(null);
+  const [contentRevision, setContentRevision] = useState(0);
+  const [contentEdit, setContentEdit] = useState<{ anchor: number; indices: number[] } | null>(null);
   const draft = usePaintDraft(paintTool === "eraser" ? null : paintColor, brushSize, paintMode || (view === "globe" && selected !== null));
   const { database, input, undo, redo } = draft;
   const editBlocked = database.status === "loading" || database.busy || database.drawing?.state === "held";
@@ -65,15 +71,52 @@ export default function Home() {
   const showLocationDetails = selected !== null && !paintMode;
   const selectedId = selected?.id;
   const selectedIndex = selected ? selected.row * COLUMNS + selected.col : undefined;
+  const selectedIsOwned = selectedIndex !== undefined && database.locked.has(selectedIndex);
+  const contentResult = ownedLookup?.index === selectedIndex ? ownedLookup : null;
+  const ownedSelection = contentResult?.selection ?? null;
+  const ownedIndices = useMemo(() => new Set(ownedSelection ? [...ownedSelection.matching, ...ownedSelection.other] : []),
+    [ownedSelection]);
+  const editingHere = contentEdit && contentEdit.anchor === selectedIndex && ownedSelection?.canEdit ? contentEdit : null;
+  const highlights = useMemo(() => {
+    if (!editingHere) return ownedSelection ?? undefined;
+    const chosen = new Set(editingHere.indices);
+    return { matching: editingHere.indices, other: [...ownedIndices].filter((index) => !chosen.has(index)) };
+  }, [editingHere, ownedIndices, ownedSelection]);
   const showPaintPrompt = view === "globe" && !paintMode && !reviewing && !editBlocked &&
     selectedId !== dismissedPaintPrompt && selectedIndex !== undefined && draft.eligible?.[selectedIndex] === 1 &&
     (database.ownershipLoaded || database.status === "offline") && !database.locked.has(selectedIndex);
   const select = useCallback((cell: PixelCell) => {
     if (paintMode) return;
+    if (editingHere) {
+      const index = cell.row * COLUMNS + cell.col;
+      if (!ownedIndices.has(index)) return;
+      setContentEdit((current) => {
+        if (!current) return current;
+        const included = current.indices.includes(index);
+        if (!included && current.indices.length >= MAX_DRAWING_PIXELS) return current;
+        const indices = included ? current.indices.filter((candidate) => candidate !== index) : [...current.indices, index];
+        return { ...current, indices };
+      });
+      return;
+    }
     logPixelInteraction(view, "pixel selected", { ...cell, repeated: cell.id === selectedId });
     if (selectedId !== cell.id) setDismissedPaintPrompt(null);
     setSelected((current) => current?.id === cell.id ? current : cell);
-  }, [paintMode, selectedId, view]);
+  }, [editingHere, ownedIndices, paintMode, selectedId, view]);
+
+  useEffect(() => {
+    if (selectedIndex === undefined || !selectedIsOwned) return;
+    const controller = new AbortController();
+    fetch(`/api/pixels/content?index=${selectedIndex}`, { signal: controller.signal, cache: "no-store" })
+      .then(async (response) => {
+        if (!response.ok) throw new Error("Pixel content lookup failed.");
+        const { selection } = await response.json() as { selection: OwnedPixelSelection | null };
+        if (!controller.signal.aborted) setOwnedLookup({ index: selectedIndex, selection });
+      }).catch(() => {
+        if (!controller.signal.aborted) setOwnedLookup({ index: selectedIndex, selection: null, failed: true });
+      });
+    return () => controller.abort();
+  }, [contentRevision, database.signedIn, selectedIndex, selectedIsOwned]);
 
   useEffect(() => {
     if (database.status !== "ready" || !database.signedIn || !draft.painted.size) return;
@@ -87,6 +130,7 @@ export default function Home() {
 
   function changePaintMode(active: boolean) {
     input.end();
+    setContentEdit(null);
     if (active && selected) setDismissedPaintPrompt(selected.id);
     setPaintMode(active);
   }
@@ -217,11 +261,14 @@ export default function Home() {
   useEffect(() => {
     if (!showLocationDetails) return;
     function dismiss(event: KeyboardEvent) {
-      if (event.key === "Escape") setSelected(null);
+      if (event.key === "Escape") {
+        if (editingHere) setContentEdit(null);
+        else setSelected(null);
+      }
     }
     window.addEventListener("keydown", dismiss);
     return () => window.removeEventListener("keydown", dismiss);
-  }, [showLocationDetails]);
+  }, [editingHere, showLocationDetails]);
 
   useEffect(() => {
     if (!selected) return;
@@ -259,6 +306,7 @@ export default function Home() {
             setReviewing(false);
             setView("globe");
             setSelected(null);
+            setContentEdit(null);
             setLookup(null);
             setResetCount((count) => count + 1);
           }}>
@@ -282,8 +330,10 @@ export default function Home() {
 
       <section className="workspace" ref={workspace} tabIndex={-1} aria-label="Explore Earth" onPointerUpCapture={logPointerRelease}>
         {view === "globe" ? (
-          <PixelGlobe key={resetCount} onSelect={select} selected={selected} offset={offset} painted={draft.visiblePaint} paintInput={paintInput} />
-        ) : <EqualAreaMap onSelect={select} selected={selected} offset={offset} painted={draft.visiblePaint} paintInput={paintInput} />}
+          <PixelGlobe key={resetCount} onSelect={select} selected={selected} offset={offset} painted={draft.visiblePaint}
+            highlights={highlights} paintInput={paintInput} />
+        ) : <EqualAreaMap onSelect={select} selected={selected} offset={offset} painted={draft.visiblePaint}
+          highlights={highlights} paintInput={paintInput} />}
 
         {paintMode && (
           <>
@@ -332,7 +382,10 @@ export default function Home() {
           <aside className="info-panel" ref={panel} aria-label="Location information">
             <div className="panel-topline">
               <span>LOCATION</span>
-              <button type="button" className="panel-close" onClick={() => setSelected(null)} aria-label="Close location details">×</button>
+              <button type="button" className="panel-close" onClick={() => {
+                setContentEdit(null);
+                setSelected(null);
+              }} aria-label="Close location details">×</button>
             </div>
             <div className="place-details">
               <h2 aria-live="polite">{title}</h2>
@@ -342,10 +395,45 @@ export default function Home() {
                 <div><span className="stat-label">LONGITUDE</span><strong>{selected.lon.toFixed(4)}°</strong></div>
               </div>
               <div className="detail-row"><span>PIXEL ID</span><strong>{selected.id}</strong></div>
-              {database.locked.has(selected.row * COLUMNS + selected.col) && (
+              {selectedIsOwned && (
                 <div className="detail-row"><span>PAINT STATUS</span><strong>Owned</strong></div>
               )}
               <div className="detail-row"><span>AREA</span><strong>{CELL_AREA_KM2.toFixed(1)} km²</strong></div>
+              {contentResult?.failed && <p className="summary">Pixel content is temporarily unavailable.</p>}
+              {ownedSelection && (
+                <section className="pixel-content" aria-label="Pixel content">
+                  <ul className="pixel-highlight-key" aria-label="Highlights">
+                    <li className="matching-pixels">{editingHere ? "Pixels selected for editing" :
+                      ownedSelection.content ? "Pixels with matching content" : "Selected pixel"}</li>
+                    {!!highlights?.other.length && <li className="other-owner-pixels">Other pixels by this owner</li>}
+                  </ul>
+                  {editingHere ? (
+                    <PixelContentEditor selection={ownedSelection} indices={editingHere.indices}
+                      onChoose={(indices) => setContentEdit({ ...editingHere, indices })}
+                      onCancel={() => setContentEdit(null)}
+                      onSaved={() => {
+                        setContentEdit((current) => current?.anchor === editingHere.anchor ? null : current);
+                        setContentRevision((revision) => revision + 1);
+                      }} />
+                  ) : (
+                    <>
+                      {!!ownedSelection.content?.statement && <p className="pixel-statement">{ownedSelection.content.statement}</p>}
+                      {!!ownedSelection.content?.websiteUrl && (
+                        <a className="pixel-website" href={ownedSelection.content.websiteUrl} target="_blank" rel="noopener noreferrer">
+                          {ownedSelection.content.websiteUrl} ↗
+                        </a>
+                      )}
+                      {ownedSelection.canEdit && selectedIndex !== undefined && (
+                        <div className="pixel-content-actions">
+                          <button type="button" onClick={() => setContentEdit({ anchor: selectedIndex, indices: [selectedIndex] })}>
+                            {ownedSelection.content ? "Edit content" : "Add content"}
+                          </button>
+                        </div>
+                      )}
+                    </>
+                  )}
+                </section>
+              )}
               {!complete && <p className="summary" role="status">Looking up this pixel…</p>}
               {result?.error && <p className="summary" role="status">Location details are temporarily unavailable.</p>}
               {place?.surface === "land" && (

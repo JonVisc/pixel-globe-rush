@@ -8,6 +8,8 @@ import { cellFromIndex, COLUMNS, project, projectedToCell, ROWS, WORLD_WIDTH_KM,
 import type { PixelCell } from "@/lib/pixel-grid";
 import { isPixelDrag, pointerTravel } from "@/lib/pixel-gesture";
 import { logPixelInteraction } from "@/lib/pixel-logging";
+import { CONTENT_GROUP_COLOR, OWNER_GROUP_COLOR } from "@/lib/pixel-content";
+import type { PixelHighlights } from "@/lib/pixel-content";
 import { waterPaintColor } from "@/lib/pixel-paint";
 import type { PaintedPixels, PaintInput } from "@/lib/pixel-paint";
 
@@ -16,6 +18,7 @@ type Props = {
   onSelect: (cell: PixelCell) => void;
   offset: [number, number];
   painted: PaintedPixels;
+  highlights?: PixelHighlights;
   paintInput?: PaintInput;
 };
 type View = { x: number; y: number; zoom: number };
@@ -32,7 +35,7 @@ function clampY(y: number) {
   return Math.max(0, Math.min(1, y));
 }
 
-export default function EqualAreaMap({ selected, onSelect, offset, painted, paintInput }: Props) {
+export default function EqualAreaMap({ selected, onSelect, offset, painted, highlights, paintInput }: Props) {
   const canvas = useRef<HTMLCanvasElement>(null);
   const redraw = useRef<(() => void) | null>(null);
   const [view, setView] = useState(() => selected ? { ...WORLD_VIEW, x: project(selected.lat, selected.lon).x } : WORLD_VIEW);
@@ -140,16 +143,36 @@ export default function EqualAreaMap({ selected, onSelect, offset, painted, pain
       grid(12, 4, "#a2d6ea24");
     }
 
+    const dx = worldWidth / COLUMNS;
+    const dy = worldHeight / ROWS;
+    if (highlights) {
+      const groups = [
+        { indices: highlights.other, color: OWNER_GROUP_COLOR },
+        { indices: highlights.matching, color: CONTENT_GROUP_COLOR }
+      ];
+      context.lineWidth = 1.5;
+      for (const { indices, color } of groups) {
+        context.strokeStyle = color;
+        for (let tile = firstTile; tile <= lastTile; tile++) {
+          const tileLeft = left + tile * worldWidth;
+          for (const index of indices) {
+            const x = tileLeft + (index % COLUMNS) * dx;
+            const y = top + Math.floor(index / COLUMNS) * dy;
+            if (x + dx < 0 || x >= width || y + dy < 0 || y >= height) continue;
+            context.strokeRect(x, y, Math.max(2, dx), Math.max(2, dy));
+          }
+        }
+      }
+    }
+
     if (selected) {
-      const dx = worldWidth / COLUMNS;
-      const dy = worldHeight / ROWS;
       const y = top + selected.row * dy;
       for (let tile = firstTile; tile <= lastTile; tile++) {
         const x = left + selected.col * dx + tile * worldWidth;
         context.fillStyle = "#ffe39780";
         context.strokeStyle = "#ffe397";
         context.lineWidth = 1.5;
-        context.fillRect(x, y, dx, dy);
+        if (!highlights) context.fillRect(x, y, dx, dy);
         context.strokeRect(x, y, dx, dy);
         if (dx < 12 || dy < 12) {
           context.strokeRect(x + dx / 2 - 6, y + dy / 2 - 6, 12, 12);
@@ -157,7 +180,7 @@ export default function EqualAreaMap({ selected, onSelect, offset, painted, pain
       }
     }
     context.restore();
-  }, [land, landMask, offset, painted, selected, view]);
+  }, [land, landMask, offset, painted, highlights, selected, view]);
 
   useLayoutEffect(() => {
     redraw.current = draw;
