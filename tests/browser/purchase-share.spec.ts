@@ -29,17 +29,29 @@ test("a buyer can copy their confirmed purchase link and an anonymous visitor ca
     await context.grantPermissions(["clipboard-read", "clipboard-write"]);
     await page.getByRole("button", { name: "Paint", exact: true }).click();
     await page.getByRole("button", { name: "Review drawing" }).click();
-    await expect(page.getByRole("button", { name: "Copy purchase link" })).toHaveCount(0);
+    await expect(page.getByRole("button", { name: "Shareable Link" })).toHaveCount(0);
     await page.getByRole("button", { name: "Confirm mock payment" }).click();
-    await page.getByRole("button", { name: "Copy purchase link" }).click();
+    await page.getByRole("button", { name: "Shareable Link" }).click();
     await expect(page.getByText("Link copied", { exact: true })).toBeVisible();
     const url = await page.evaluate(() => navigator.clipboard.readText());
     expect(new URL(url).pathname).toBe(path);
+
+    async function previewHead(target: string) {
+      const response = await visitor.request.get(target, { headers: { "User-Agent": "facebookexternalhit/1.1" } });
+      expect(response.ok()).toBe(true);
+      return (await response.text()).split("</head>")[0];
+    }
+    expect(await previewHead("/")).toContain('property="og:description" content="A pixel-by-pixel interactive 3D globe.');
+    expect(await previewHead(url)).toContain('property="og:title" content="1 pixel · Senegal | Pixel Globe Rush"');
 
     const edited = await page.request.put("/api/pixels/content", {
       data: { indices: [index], statement: "Open from the same purchase link", websiteUrl: "https://example.com" }
     });
     expect(edited.ok()).toBe(true);
+    const preview = await previewHead(url);
+    expect(preview).toContain('property="og:title" content="Open from the same purchase link | Pixel Globe Rush"');
+    expect(preview).toContain('property="og:site_name" content="Pixel Globe Rush"');
+    expect(preview).toContain('property="og:description" content="1 pixel · 149 km² · Senegal. Open from the same purchase link"');
     const publicPage = await visitor.newPage();
     expect((await publicPage.goto(url))?.status()).toBe(200);
     const globe = publicPage.locator(".globe-wrap canvas");
@@ -55,7 +67,7 @@ test("a buyer can copy their confirmed purchase link and an anonymous visitor ca
     await canvas.press("Enter");
     await expect(details.getByText(`${col}:${row}`, { exact: true })).toBeVisible();
     await expect(details.getByText("Open from the same purchase link")).toBeVisible();
-    await expect(details.getByRole("button", { name: "Copy purchase link" })).toHaveCount(0);
+    await expect(details.getByRole("button", { name: "Shareable Link" })).toHaveCount(0);
     await publicPage.getByRole("button", { name: "Globe", exact: true }).click();
     await expect(publicPage.locator(".globe-wrap canvas")).toBeVisible();
     await expect(details.getByText("Shared purchase", { exact: true })).toBeVisible();

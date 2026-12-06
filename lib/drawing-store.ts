@@ -4,6 +4,7 @@ import { CONFIRMED_PAGE_SIZE, DRAFT_ACTIVITY_MINUTES, HOLD_MINUTES } from "@/lib
 import type { DraftState, Drawing, PixelEntry } from "@/lib/drawing";
 import { PIXEL_PRICE_CENTS } from "@/lib/pixel-paint";
 import { transaction } from "@/lib/postgres";
+import type { SharedPurchase } from "@/lib/purchase-share";
 
 type DraftRow = { pixels: PixelEntry[]; revision: number };
 type DrawingRow = {
@@ -233,12 +234,20 @@ export async function listConfirmedPixels(pool: Pool, after: number) {
   return { pixels, next: rows.length > CONFIRMED_PAGE_SIZE ? page[page.length - 1].pixel_index : null };
 }
 
-export async function getSharedPurchase(pool: Pool, id: string): Promise<PixelEntry[]> {
-  const { rows } = await pool.query<{ pixel_index: number; color: string }>(
-    `SELECT claim.pixel_index, claim.color
-     FROM pixel_drawings drawing
-     JOIN pixel_claims claim ON claim.drawing_id = drawing.id
-     WHERE drawing.id = $1 AND drawing.state = 'confirmed' AND claim.expires_at IS NULL
-     ORDER BY claim.pixel_index`, [id]);
-  return rows.map(({ pixel_index, color }) => [pixel_index, color]);
+export async function getSharedPurchase(pool: Pool, id: string): Promise<SharedPurchase | null> {
+  const { rows: [purchase] } = await pool.query<SharedPurchase>(
+    `WITH published AS (
+       SELECT claim.pixel_index, claim.color, content.statement, content.website_url
+       FROM pixel_drawings drawing
+       JOIN pixel_claims claim ON claim.drawing_id = drawing.id
+       LEFT JOIN pixel_content content ON content.id = claim.content_id AND content.owner_id = drawing.owner_id
+       WHERE drawing.id = $1 AND drawing.state = 'confirmed' AND claim.expires_at IS NULL
+     )
+     SELECT jsonb_agg(jsonb_build_array(pixel_index, color) ORDER BY pixel_index) AS pixels,
+            (SELECT jsonb_build_object('statement', statement, 'websiteUrl', website_url)
+             FROM published WHERE statement IS NOT NULL
+             GROUP BY statement, website_url
+             ORDER BY (statement <> '') DESC, count(*) DESC, min(pixel_index) LIMIT 1) AS content
+     FROM published HAVING count(*) > 0`, [id]);
+  return purchase ?? null;
 }

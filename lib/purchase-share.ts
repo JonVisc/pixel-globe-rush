@@ -1,4 +1,8 @@
 import { cellFromIndex, COLUMNS, ROWS, wrapUnit } from "@/lib/pixel-grid";
+import type { PixelEntry } from "@/lib/drawing";
+import type { PixelContent } from "@/lib/pixel-content";
+
+export type SharedPurchase = { pixels: PixelEntry[]; content: PixelContent | null };
 
 const CODE = /^[A-Za-z0-9_-]{21}[AQgw]$/;
 const RADIANS = Math.PI / 180;

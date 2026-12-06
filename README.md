@@ -38,7 +38,7 @@ The selected color fills the land portion of each pixel. Water blends the select
 
 Select a purchased pixel to see its statement and website. Gold highlights the owner’s pixels with matching content, and blue highlights their other pixels. Signed-in owners can choose **Add content** or **Edit content**, then click more of their pixels or select a matching group before saving. Clearing both fields removes the content from the selected pixels.
 
-Use **Copy purchase link** in the confirmation dialog or on a pixel you own. Anyone can open the link to see that purchase framed and highlighted on the globe and equal-area map. The same link keeps working when you edit a pixel’s statement or website.
+Choose **Shareable Link** in the confirmation dialog or on a pixel you own to copy the link. Anyone can open it to see that purchase highlighted on the globe and equal-area map. Link previews include the purchase’s pixel count, area, location when available, and a public statement or website. The link keeps working when you edit that content.
 
 ## PostgreSQL setup
 

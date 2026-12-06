@@ -189,7 +189,7 @@ test("PostgreSQL groups content across purchases and isolates single-pixel and b
   const draft = await getDraft(pool, editor.id, subject);
   const second = await holdDrawing(pool, editor.id, selection(2011, 2012), draft.revision, subject);
   assert(second.drawing);
-  assert.deepEqual(await getSharedPurchase(pool, second.drawing.id), []);
+  assert.equal(await getSharedPurchase(pool, second.drawing.id), null);
   assert.equal(await getOwnedPixelSelection(pool, 2011, subject), null);
   const coast = { statement: "Coastal spots", websiteUrl: "https://example.com/" };
   await assert.rejects(editOwnedPixelContent(pool, subject, [2011], coast), hasCode("pixel_not_owned"));
@@ -205,15 +205,15 @@ test("PostgreSQL groups content across purchases and isolates single-pixel and b
   const visitor = await getOwnedPixelSelection(pool, 2011, otherSubject);
   assert.equal(visitor?.canEdit, false);
   assert.equal(visitor?.shareCode, undefined);
-  assert.deepEqual(await getSharedPurchase(pool, first.drawing.id), selection(1061, 1062));
-  assert.deepEqual(await getSharedPurchase(pool, second.drawing.id), selection(2011, 2012));
+  assert.deepEqual(await getSharedPurchase(pool, first.drawing.id), { pixels: selection(1061, 1062), content: coast });
+  assert.deepEqual(await getSharedPurchase(pool, second.drawing.id), { pixels: selection(2011, 2012), content: coast });
   assert.deepEqual((await pool.query("SELECT count(*)::integer AS count FROM pixel_content WHERE owner_id = $1", [editor.id])).rows, [{ count: 1 }]);
 
   const changed = { statement: "Single edit", websiteUrl: "" };
   await assert.rejects(editOwnedPixelContent(pool, subject, [1061, 1065], changed), hasCode("pixel_not_owned"));
   assert.deepEqual((await getOwnedPixelSelection(pool, 1061))?.content, coast);
   await editOwnedPixelContent(pool, subject, [1061], changed);
-  assert.deepEqual(await getSharedPurchase(pool, first.drawing.id), selection(1061, 1062));
+  assert.deepEqual(await getSharedPurchase(pool, first.drawing.id), { pixels: selection(1061, 1062), content: changed });
   assert.deepEqual((await getOwnedPixelSelection(pool, 1061))?.matching, [1061]);
   assert.deepEqual((await getOwnedPixelSelection(pool, 1062))?.matching, [1062, 2011]);
 

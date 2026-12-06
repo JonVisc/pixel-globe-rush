@@ -6,6 +6,7 @@ import { COLUMNS } from "@/lib/pixel-grid";
 import { PIXEL_PRICE_CENTS } from "@/lib/pixel-paint";
 import type { OwnedPixelSelection, PixelContent } from "@/lib/pixel-content";
 import { purchaseShareCode } from "@/lib/purchase-share";
+import type { SharedPurchase } from "@/lib/purchase-share";
 
 // A small sample of already-owned cells near the globe's opening viewpoint.
 const SAMPLE_ORIGIN = { column: 1482, row: 387 };
@@ -79,8 +80,23 @@ export function createMockDrawingStore(now = Date.now) {
 
   return {
     getDraft,
-    getSharedPurchase(id: string): PixelEntry[] {
-      return (purchases.get(id) ?? []).map((index) => [index, owned.get(index)!.color]);
+    getSharedPurchase(id: string): SharedPurchase | null {
+      const indices = purchases.get(id);
+      if (!indices?.length) return null;
+      const groups = new Map<string, { content: PixelContent; count: number }>();
+      const pixels = indices.map((index): PixelEntry => {
+        const { color, content } = owned.get(index)!;
+        if (content) {
+          const key = JSON.stringify([content.statement, content.websiteUrl]);
+          const group = groups.get(key);
+          if (group) group.count++;
+          else groups.set(key, { content, count: 1 });
+        }
+        return [index, color];
+      });
+      const [featured] = [...groups.values()].sort((a, b) =>
+        Number(Boolean(b.content.statement)) - Number(Boolean(a.content.statement)) || b.count - a.count);
+      return { pixels, content: featured?.content ?? null };
     },
     hasDraftOverlap(owner: string) {
       const draft = drafts.get(owner);

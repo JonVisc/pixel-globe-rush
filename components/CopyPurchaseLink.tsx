@@ -20,7 +20,7 @@ export default function CopyPurchaseLink({ code }: { code: string }) {
 
   return (
     <div className="purchase-link">
-      <button type="button" className="panel-dismiss" onClick={copy}>Copy purchase link</button>
+      <button type="button" className="panel-dismiss" onClick={copy}>Shareable Link</button>
       {copied && <span role="status">Link copied</span>}
       {manualUrl && <input aria-label="Purchase link" value={manualUrl} readOnly autoFocus
         onFocus={(event) => event.currentTarget.select()} />}
