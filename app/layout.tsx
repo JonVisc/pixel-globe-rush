@@ -1,15 +1,17 @@
 import type { Metadata } from "next";
+import { BuyerAccountProvider } from "@/components/BuyerAccount";
+import { buyerAuthEnabled } from "@/lib/buyer-auth";
 import "./globals.css";
 
 export const metadata: Metadata = {
-  title: "Pixel Earth — Explore the world, one pixel at a time",
+  title: "Pixel Globe Rush — Explore the world, one pixel at a time",
   description: "A pixel-by-pixel interactive 3D globe. Select anywhere on Earth to discover the place beneath your cursor."
 };
 
 export default function RootLayout({ children }: Readonly<{ children: React.ReactNode }>) {
   return (
     <html lang="en">
-      <body>{children}</body>
+      <body><BuyerAccountProvider enabled={buyerAuthEnabled()}>{children}</BuyerAccountProvider></body>
     </html>
   );
 }

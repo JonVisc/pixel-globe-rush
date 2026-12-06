@@ -30,7 +30,7 @@ async function reverseGeocode(id: string, lat: number, lon: number) {
   }).toString();
 
   const response = await fetch(url, {
-    headers: { "User-Agent": `PixelEarth/1.0 (${contact})` },
+    headers: { "User-Agent": `PixelGlobeRush/1.0 (${contact})` },
     signal: AbortSignal.timeout(2400),
     next: { revalidate: 604800 }
   });

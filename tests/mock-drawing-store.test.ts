@@ -93,7 +93,7 @@ test("the mock painting routes persist edits and publish only confirmed pixels",
   const firstSession = await readDraft(new NextRequest(draftUrl));
   assert.equal(firstSession.status, 200);
   assert.deepEqual(await firstSession.json(), { enabled: true, mock: true, pixels: [], revision: 0, drawing: null });
-  const owner = firstSession.cookies.get("pixel_earth_mock_owner");
+  const owner = firstSession.cookies.get("pixel_globe_rush_mock_owner");
   assert(owner?.httpOnly);
   const headers = { cookie: `${owner.name}=${owner.value}`, "content-type": "application/json" };
   const paris = 134 * COLUMNS + 1658;
@@ -163,10 +163,15 @@ test("the mock painting routes persist edits and publish only confirmed pixels",
   assert.deepEqual((await (await readPublicPixels(publicRequest)).json()).pixels, publicPixels);
 });
 
-test("the mock confirmation endpoint stays disabled in production even with the mock flag", async (t) => {
+test("the mock checkout stays disabled in production even with the mock flag", async (t) => {
   setMockEnvironment(t, "production");
 
   assert.equal(mockDrawingEnabled(), false);
+  const checkout = await POST(new NextRequest("http://localhost/api/drawing/hold", {
+    method: "POST", body: JSON.stringify({ pixels, revision: 0 })
+  }));
+  assert.equal(checkout.status, 503);
+  assert.equal((await checkout.json()).code, "checkout_unavailable");
   const response = await PATCH(new NextRequest("http://localhost/api/drawing/hold", {
     method: "PATCH", body: JSON.stringify({ id: "00000000-0000-0000-0000-000000000000" })
   }));

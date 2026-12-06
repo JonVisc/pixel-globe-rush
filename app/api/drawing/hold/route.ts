@@ -3,13 +3,16 @@ import { databaseDisabled, draftInput, draftOwner, drawingBody, drawingFailure, 
 import { drawingBackend, mockDrawingBackend } from "@/lib/drawing-backend";
 import { DrawingError } from "@/lib/drawing-store";
 import { loadServerPaintEligibility } from "@/lib/server-paint-eligibility";
+import { drawingSession, signedInSubject } from "@/lib/drawing-session";
 
 export const runtime = "nodejs";
 
 export async function POST(request: NextRequest) {
-  const backend = drawingBackend();
-  if (!backend) return databaseDisabled();
-  const owner = draftOwner(request, backend.mock);
+  const mock = mockDrawingBackend();
+  if (!mock) return drawingReply({
+    error: "Online checkout is still in development.", code: "checkout_unavailable"
+  }, undefined, 503);
+  const owner = draftOwner(request, true);
   try {
     const { pixels, revision } = await draftInput(request);
     const eligible = await loadServerPaintEligibility();
@@ -17,7 +20,7 @@ export async function POST(request: NextRequest) {
     if (ineligible.length) {
       throw new DrawingError(409, "ineligible_pixels", "Remove open-water pixels from your draft before continuing.", ineligible);
     }
-    return drawingReply(await backend.holdDrawing(owner, pixels, revision), owner, 200, backend.mock);
+    return drawingReply(mock.holdDrawing(owner, pixels, revision), owner, 200, true);
   } catch (error) {
     return drawingFailure(error);
   }
@@ -26,11 +29,12 @@ export async function POST(request: NextRequest) {
 export async function DELETE(request: NextRequest) {
   const backend = drawingBackend();
   if (!backend) return databaseDisabled();
-  const owner = draftOwner(request, backend.mock);
   try {
+    const subject = await signedInSubject(backend.mock);
+    const session = await drawingSession(request, backend.mock, subject);
     const { id } = await drawingBody(request);
     if (!validDrawingId(id)) return drawingReply({ error: "Invalid hold ID." }, undefined, 400);
-    return drawingReply(await backend.releaseDrawing(owner, id), owner, 200, backend.mock);
+    return drawingReply(await backend.releaseDrawing(session.owner, id, subject), session.cookie, 200, backend.mock);
   } catch (error) {
     return drawingFailure(error);
   }

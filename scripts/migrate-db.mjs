@@ -31,7 +31,7 @@ try {
       console.info(`Applied ${name}`);
     }
     await client.query("COMMIT");
-    console.info("Pixel Earth database is up to date.");
+    console.info("Pixel Globe Rush database is up to date.");
   } catch (error) {
     await client.query("ROLLBACK");
     throw error;

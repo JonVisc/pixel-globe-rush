@@ -5,6 +5,7 @@ import Link from "next/link";
 import { useCallback, useEffect, useLayoutEffect, useRef, useState } from "react";
 import type { PointerEvent } from "react";
 import EqualAreaMap from "@/components/EqualAreaMap";
+import { BuyerAccountMenu } from "@/components/BuyerAccount";
 import PaintTools, { DrawingReview } from "@/components/PaintTools";
 import type { PaintTool } from "@/components/PaintTools";
 import { useCameraTransition } from "@/lib/camera-transition";
@@ -50,7 +51,8 @@ export default function Home() {
   const activePaintTool = temporaryMove ? "move" : paintTool;
   const paintInput = paintMode && !editBlocked &&
     (activePaintTool === "eraser" || (activePaintTool === "brush" && draft.brushReady)) ? input : undefined;
-  const draftNote = database.drawing?.state === "held" ? "Drawing on hold. Release it in the review to change colors." :
+  const draftNote = database.drawing?.state === "held" ?
+    (database.mock ? "Mock checkout is open. Cancel it in the review to edit your draft." : "Release your previous reservation in the review to edit your draft.") :
     database.drawing?.state === "confirmed" && !draft.painted.size ? "Drawing confirmed. Your colors are locked." : database.problem || draft.eligibilityNote;
   const paintNote = database.mock ? (draftNote ? "Mock mode · " + draftNote : "Mock mode") : draftNote;
   const paintToggle = useRef<HTMLButtonElement>(null);
@@ -66,6 +68,16 @@ export default function Home() {
     logPixelInteraction(view, "pixel selected", { ...cell, repeated: cell.id === selectedId });
     setSelected((current) => current?.id === cell.id ? current : cell);
   }, [paintMode, selectedId, view]);
+
+  useEffect(() => {
+    if (database.status !== "ready" || !database.signedIn || !draft.painted.size) return;
+    const url = new URL(window.location.href);
+    if (url.searchParams.get("resume") !== "review") return;
+    url.searchParams.delete("resume");
+    window.history.replaceState(window.history.state, "", url);
+    setPaintMode(true);
+    setReviewing(true);
+  }, [database.signedIn, database.status, draft.painted.size]);
 
   function changePaintMode(active: boolean) {
     input.end();
@@ -233,7 +245,7 @@ export default function Home() {
     <main className="app-shell">
       <header className="topbar">
         <h1 className="brand-heading">
-          <Link className="brand" href="/" aria-label="Pixel Earth home" onClick={(event) => {
+          <Link className="brand" href="/" aria-label="Pixel Globe Rush home" onClick={(event) => {
             if (event.metaKey || event.ctrlKey || event.shiftKey || event.altKey) return;
             event.preventDefault();
             draft.input.end();
@@ -245,10 +257,11 @@ export default function Home() {
             setResetCount((count) => count + 1);
           }}>
             <span className="brand-mark" aria-hidden="true">◈</span>
-            <span>PIXEL<span className="brand-light">EARTH</span></span>
+            <span>PIXEL <span className="brand-light">GLOBE RUSH</span></span>
           </Link>
         </h1>
         <div className="topbar-tools">
+          <BuyerAccountMenu />
           <button type="button" className="paint-toggle" ref={paintToggle} aria-pressed={paintMode}
             onClick={(event) => {
               changePaintMode(!paintMode);
@@ -281,7 +294,8 @@ export default function Home() {
         )}
         {reviewing && (
           <DrawingReview painted={draft.painted} drawing={database.drawing} ready={database.status === "ready"}
-            busy={database.busy} problem={database.problem} hold={draft.placeHold} release={draft.releaseHold}
+            prepareSignIn={database.requireSignIn ? draft.prepareSignIn : undefined}
+            busy={database.busy} problem={database.problem} startMockCheckout={draft.startMockCheckout} release={draft.releaseHold}
             mock={database.mock} confirmMock={draft.confirmMock}
             close={() => setReviewing(false)} />
         )}

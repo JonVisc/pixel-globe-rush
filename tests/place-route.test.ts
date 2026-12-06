@@ -78,7 +78,7 @@ test("the place route enriches land cells, reuses cached addresses, and falls ba
   assert.equal(url.searchParams.get("lon"), String(selected.lon));
   assert.equal(url.searchParams.get("zoom"), "14");
   assert.equal(url.searchParams.get("layer"), "address");
-  assert.equal(new Headers(options?.headers).get("User-Agent"), "PixelEarth/1.0 (tests@example.invalid)");
+  assert.equal(new Headers(options?.headers).get("User-Agent"), "PixelGlobeRush/1.0 (tests@example.invalid)");
 
   assert.deepEqual(await getPlace(selected.lat, selected.lon), detail);
   assert.equal((await getPlace(32.745, -117.095)).locality, undefined);

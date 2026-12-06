@@ -1,6 +1,6 @@
-# Pixel Earth
+# Pixel Globe Rush
 
-Pixel Earth is an interactive atlas built with Next.js 15, React 19, TypeScript, and react-globe.gl. Select a geographic pixel on the 3D globe or the equal-area map to see the same cell ID, coordinates, area, and available location details.
+Pixel Globe Rush is an interactive atlas built with Next.js 15, React 19, TypeScript, and react-globe.gl. Select a geographic pixel on the 3D globe or the equal-area map to see the same cell ID, coordinates, area, and available location details.
 
 ## Run locally
 
@@ -17,6 +17,8 @@ Open http://localhost:3000. To run a production build, use `npm run build` follo
 
 Run `npm test` for the TypeScript tests in `tests/`. They cover the shared grid, click and drag detection, camera easing, location lookups, and Wikipedia links. The place API tests mock the geocoder, so they run without credentials or network access.
 
+Run `npx playwright install chromium` once, then `npm run test:browser` for the coastal painting regression. It starts a local mock server and requires no PostgreSQL connection.
+
 ## Explore
 
 - Both views fill the viewport. Selecting a pixel opens a details panel and centers the pixel in the open space. Close the panel with its close button or Escape.
@@ -30,23 +32,29 @@ Choose **Paint** on either view, zoom in, then click or drag with the brush. A p
 
 While Paint is active, press **Cmd/Ctrl+Z** to undo, **Cmd/Ctrl+Shift+Z** or **Ctrl+Y** to redo, and **B**, **E**, or **H** for Brush, Eraser, or Move. Hold **Space** while dragging to move the view temporarily, then release to resume your previous tool.
 
-The selected color fills the land portion of each pixel. Water blends the selected color equally with a blue tint. **Review drawing** shows the color counts and a $1.00 USD per-pixel estimate. With PostgreSQL enabled, **Hold drawing** reserves the entire selection for 15 minutes. If any pixel is on hold or already owned, the whole reservation is rejected. Confirmed colors appear in both views and cannot be repainted.
+The selected color fills the land portion of each pixel. Water blends the selected color equally with a blue tint. **Review drawing** shows the color counts and a $1.00 USD per-pixel estimate. Online checkout is still in development. Confirmed colors appear in both views and cannot be repainted.
 
 ## PostgreSQL setup
 
-1. Create a PostgreSQL database for Pixel Earth.
+1. Create a PostgreSQL database for Pixel Globe Rush.
 2. Set `DATABASE_URL` in `.env.local` using the connection string for that database.
 3. Run `npm run db:migrate`, then restart the app. The migration command records applied files and can be run again safely.
 
-An HTTP-only browser cookie identifies each anonymous draft. Holds expire automatically and can be released early from the drawing review. With no database configured, the app still supports browser-only painting and price previews.
+An HTTP-only browser cookie identifies each anonymous draft. Previous reservations still expire automatically and can be released from the drawing review. With no database configured, the app still supports browser-only painting and price previews.
+
+### Buyer sign-in
+
+Configure email sign-in in a Clerk application and set `NEXT_PUBLIC_CLERK_PUBLISHABLE_KEY` and `CLERK_SECRET_KEY` in `.env.local`. With both keys configured, buyers can paint anonymously and sign in from the drawing review to save their draft to their account. An existing account combines compatible browser and account drafts. If their colors conflict or a previous reservation is active, the app keeps both drafts and asks the buyer to resolve the conflict.
+
+The database stores the verified account ID and a separate public owner ID. Mock mode and local development without authentication keys support anonymous painting.
 
 ### Mock drawing data
 
-Run `PIXEL_DRAWING_MOCK=1 npm run dev` to test painting, drafts, holds, conflicts, and confirmation without connecting to PostgreSQL. The mock seeds a 3×3 color grid on the Senegal coast near cell `1482:387`. Colored cells in that sample are already owned and uncolored cells are available. Open **Review drawing**, hold the selection, then choose **Confirm mock payment**.
+Run `PIXEL_DRAWING_MOCK=1 npm run dev` to test painting, drafts, conflicts, and simulated purchases without connecting to PostgreSQL. The mock seeds a 3×3 color grid on the Senegal coast near cell `1482:387`. Colored cells in that sample are already owned and uncolored cells are available. Open **Review drawing**, choose **Start mock checkout**, then choose **Confirm mock payment**.
 
 Mock ownership and holds reset when the dev server restarts. Mock drafts use separate browser storage and a separate session cookie. Production always uses PostgreSQL when configured.
 
-### Payment confirmation
+### Legacy payment confirmation
 
 Set a long random `PIXEL_CONFIRMATION_TOKEN` on the server for your payment integration. After verifying a successful USD payment, have the trusted integration send `POST /api/drawing/confirm` with an `Authorization: Bearer <token>` header and a JSON body containing the hold `id`, a unique `paymentReference`, integer `amountCents`, and `currency: "USD"`. Keep the token server-side.
 

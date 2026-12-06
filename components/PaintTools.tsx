@@ -4,6 +4,7 @@ import { useEffect, useRef, useState } from "react";
 import { formatDollarAmount, formatPixelPrice } from "@/lib/pixel-paint";
 import type { Drawing } from "@/lib/drawing";
 import type { BrushSize, PaintedPixels } from "@/lib/pixel-paint";
+import { BuyerSignInButton } from "@/components/BuyerAccount";
 
 export type PaintTool = "brush" | "eraser" | "move";
 
@@ -106,6 +107,7 @@ export default function PaintTools({
 }
 
 type ReviewProps = {
+  prepareSignIn?: () => Promise<boolean>;
   mock: boolean;
   confirmMock: () => void;
   painted: PaintedPixels;
@@ -113,12 +115,12 @@ type ReviewProps = {
   ready: boolean;
   busy: boolean;
   problem: string;
-  hold: () => void;
+  startMockCheckout: () => void;
   release: () => void;
   close: () => void;
 };
 
-export function DrawingReview({ mock, confirmMock, painted, drawing, ready, busy, problem, hold, release, close }: ReviewProps) {
+export function DrawingReview({ mock, confirmMock, painted, drawing, ready, busy, problem, startMockCheckout, release, close, prepareSignIn }: ReviewProps) {
   const dialog = useRef<HTMLDialogElement>(null);
   const [now, setNow] = useState(Date.now);
   const held = drawing?.state === "held";
@@ -126,7 +128,6 @@ export function DrawingReview({ mock, confirmMock, painted, drawing, ready, busy
   const count = held || confirmed ? drawing.count : painted.size;
   const total = held || confirmed ? formatDollarAmount(drawing.amountCents) : formatPixelPrice(count);
   const seconds = held ? Math.max(0, Math.ceil((Date.parse(drawing.expiresAt) - now) / 1000)) : 0;
-  const remaining = `${Math.floor(seconds / 60)}:${String(seconds % 60).padStart(2, "0")}`;
   const colors = new Map<string, number>();
   for (const color of painted.values()) colors.set(color, (colors.get(color) ?? 0) + 1);
 
@@ -135,16 +136,16 @@ export function DrawingReview({ mock, confirmMock, painted, drawing, ready, busy
   }, []);
 
   useEffect(() => {
-    if (!held) return;
+    if (!held || !mock) return;
     setNow(Date.now());
     const timer = window.setInterval(() => setNow(Date.now()), 1000);
     return () => window.clearInterval(timer);
-  }, [held]);
+  }, [held, mock]);
 
   return (
     <dialog className="drawing-review" ref={dialog} aria-labelledby="drawing-title" onCancel={close}>
       <div className="drawing-review-header">
-        <h2 id="drawing-title">{confirmed ? "Drawing confirmed" : held ? "Drawing on hold" : "Review drawing"}</h2>
+        <h2 id="drawing-title">{confirmed ? "Drawing confirmed" : held ? (mock ? "Mock checkout ready" : "Previous reservation") : "Review drawing"}</h2>
         <button type="button" className="panel-close" onClick={close} aria-label="Close drawing review">×</button>
       </div>
       {colors.size > 0 && (
@@ -165,13 +166,22 @@ export function DrawingReview({ mock, confirmMock, painted, drawing, ready, busy
       {mock && <p className="paint-note">Mock mode. No payment will be charged.</p>}
       {problem && <p className="paint-note" role="alert">{problem}</p>}
       {confirmed && <p className="paint-note">{mock ? "The colors are locked for this mock session." : "Payment was confirmed and the colors are permanently locked."}</p>}
-      {held && <p className="paint-note">{seconds > 0 ? `Reserved for ${remaining}. ${mock ? "Confirm a mock payment to test locking." : "Colors lock after verified payment."}` : "Hold time elapsed. Checking the reservation status."}</p>}
-      {drawing?.state === "expired" && <p className="paint-note">The hold expired. You can check availability and start a new hold.</p>}
-      {!ready && !confirmed && !problem && <p className="paint-note">Connect PostgreSQL to reserve this drawing.</p>}
+      {!mock && !confirmed && <p className="paint-note">Online checkout is still in development.</p>}
+      {held && <p className="paint-note">{mock
+        ? (seconds > 0 ? "Confirm a mock payment to simulate the purchase." : "Mock checkout expired. Checking availability.")
+        : "Release this reservation to edit your draft."}</p>}
+      {drawing?.state === "expired" && <p className="paint-note">
+        {mock ? "The mock checkout expired. Start again to test the purchase." : "Your previous reservation expired. You can edit your draft again."}
+      </p>}
       <div className="drawing-actions">
         {mock && held && seconds > 0 && <button type="button" className="paint-primary" onClick={confirmMock} disabled={busy}>Confirm mock payment</button>}
-        {held && <button type="button" className="paint-primary" onClick={release} disabled={busy}>Release hold</button>}
-        {ready && !held && !confirmed && <button type="button" className="paint-primary" onClick={hold} disabled={busy || !count}>Hold drawing for 15 minutes</button>}
+        {held && <button type="button" className="paint-primary" onClick={release} disabled={busy}>
+          {mock ? "Cancel mock checkout" : "Release reservation"}
+        </button>}
+        {ready && !held && !confirmed && mock && (
+          <button type="button" className="paint-primary" onClick={startMockCheckout} disabled={busy || !count}>Start mock checkout</button>
+        )}
+        {ready && !held && !confirmed && prepareSignIn && count > 0 && <BuyerSignInButton prepare={prepareSignIn} />}
         <button type="button" className="panel-dismiss" onClick={close}>{confirmed || held ? "Close" : "Keep painting"}</button>
       </div>
     </dialog>

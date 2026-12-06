@@ -1,16 +1,16 @@
 import { Pool } from "pg";
 import type { PoolClient } from "pg";
 
-const runtime = globalThis as typeof globalThis & { pixelEarthPool?: Pool };
+const runtime = globalThis as typeof globalThis & { pixelGlobeRushPool?: Pool };
 
 export function databasePool() {
   const connectionString = process.env.DATABASE_URL?.trim();
   if (!connectionString) return null;
-  if (!runtime.pixelEarthPool) {
-    runtime.pixelEarthPool = new Pool({ connectionString, connectionTimeoutMillis: 3500, statement_timeout: 10_000 });
-    runtime.pixelEarthPool.on("error", (error) => console.error("Pixel Earth database pool error", "code" in error ? error.code : error.name));
+  if (!runtime.pixelGlobeRushPool) {
+    runtime.pixelGlobeRushPool = new Pool({ connectionString, connectionTimeoutMillis: 3500, statement_timeout: 10_000 });
+    runtime.pixelGlobeRushPool.on("error", (error) => console.error("Pixel Globe Rush database pool error", "code" in error ? error.code : error.name));
   }
-  return runtime.pixelEarthPool;
+  return runtime.pixelGlobeRushPool;
 }
 
 export async function transaction<T>(pool: Pool, work: (client: PoolClient) => Promise<T>): Promise<T> {

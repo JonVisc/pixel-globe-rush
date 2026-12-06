@@ -16,6 +16,8 @@ export type Drawing = {
 export type DraftState = {
   enabled: true;
   mock?: true;
+  requireSignIn?: true;
+  account?: { publicId: string };
   pixels: PixelEntry[];
   revision: number;
   drawing: Drawing | null;

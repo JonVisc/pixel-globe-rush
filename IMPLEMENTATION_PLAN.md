@@ -1,6 +1,6 @@
 # Pixel Globe Rush implementation plan
 
-**Schema status** — The product rules below are agreed. The revised ERD awaits explicit approval before any new migration is written or run.
+**Schema status** — The Step 3 ownership changes are approved. Later payment and content migrations follow their respective implementation steps.
 
 ## Player experience
 
@@ -20,7 +20,7 @@ A pixel qualifies if the land geometry touches it, including at a corner. All ei
 3. Capture the authorized amount using an idempotency key. Publish the purchased colors only after verified capture and database confirmation. If capture definitively fails, release the claims. If the outcome is uncertain, keep the claims protected and reconcile with the provider before releasing or confirming them.
 4. A refund or dispute keeps purchased pixels locked for review. Track payment and review status so support can determine what happened.
 
-Draft overlap is advisory. Checkout contention uses claim rows and the associated drawing state to distinguish available, securing, and owned pixels. The current 15-minute hold and mock confirmation provide a baseline for regression tests. The new checkout uses claim protection only while payment finalization is in progress.
+Draft overlap is advisory. If another active draft overlaps, show a general interest notice. If another buyer is securing overlapping pixels, show “Someone else is buying some of these pixels now.” Both notices let the buyer keep painting and disclose only the overlap state. The real drawing review has no timed reservation action. The legacy reservation flow is available only for mock purchases and for releasing previously reserved pixels.
 
 ## Proposed ERD
 
@@ -64,6 +64,5 @@ Run tests, lint, and type checking at each checkpoint. Run PostgreSQL integratio
 
 ## Open decisions
 
-- Approve the revised ERD before migrations.
 - Confirm launch pricing and currency. The existing review uses $1.00 USD per pixel.
 - Select the payment provider before test-mode integration.

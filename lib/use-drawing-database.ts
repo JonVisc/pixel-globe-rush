@@ -3,7 +3,7 @@ import type { DraftState, Drawing, PixelEntry } from "@/lib/drawing";
 import type { PaintedPixels } from "@/lib/pixel-paint";
 
 type DatabaseStatus = "loading" | "offline" | "ready" | "failed";
-type DraftReply = DraftState | { enabled: false };
+type DraftReply = DraftState | { enabled: false } | { enabled: true; linkRequired: true };
 
 async function request<T>(path: string, method = "GET", body?: unknown, signal?: AbortSignal): Promise<T> {
   const response = await fetch(path, {
@@ -19,10 +19,13 @@ async function request<T>(path: string, method = "GET", body?: unknown, signal?:
 export function useDrawingDatabase(
   restore: (pixels: PixelEntry[]) => void,
   localPixels: () => PixelEntry[],
-  loadMockDraft: () => void
+  loadMockDraft: () => void,
+  selectAccountStorage: (publicId: string, linked: boolean) => void
 ) {
   const [status, setStatus] = useState<DatabaseStatus>("loading");
   const [mock, setMock] = useState(false);
+  const [requireSignIn, setRequireSignIn] = useState(false);
+  const [signedIn, setSignedIn] = useState(false);
   const [drawing, setDrawing] = useState<Drawing | null>(null);
   const [locked, setLocked] = useState<PaintedPixels>(() => new Map());
   const [busy, setBusy] = useState(false);
@@ -32,6 +35,7 @@ export function useDrawingDatabase(
   const writing = useRef<Promise<void>>(Promise.resolve());
   const queuedDraft = useRef<PixelEntry[] | null>(null);
   const saving = useRef(false);
+  const saveFailed = useRef(false);
   const lockedRequest = useRef(0);
 
   const accept = useCallback((draft: DraftState) => {
@@ -66,9 +70,11 @@ export function useDrawingDatabase(
           const next = queuedDraft.current;
           queuedDraft.current = null;
           accept(await request<DraftState>("/api/drawing", "PUT", { pixels: next, revision: revision.current }));
+          saveFailed.current = false;
           setProblem("");
         }
       } catch (error) {
+        saveFailed.current = true;
         queuedDraft.current = null;
         setProblem(error instanceof Error ? error.message : "The draft could not be saved to the database.");
       } finally {
@@ -77,19 +83,33 @@ export function useDrawingDatabase(
     });
   }, [accept]);
 
+  const flush = useCallback(async () => {
+    await writing.current;
+    return !saveFailed.current;
+  }, []);
+
   useEffect(() => {
     const controller = new AbortController();
-    request<DraftReply>("/api/drawing", "GET", undefined, controller.signal).then((draft) => {
+    let linking = false;
+    request<DraftReply>("/api/drawing", "GET", undefined, controller.signal).then(async (reply) => {
       if (controller.signal.aborted) return;
-      if (!draft.enabled) {
+      if (!reply.enabled) {
         setStatus("offline");
         return;
       }
+      linking = "linkRequired" in reply;
+      const draft = "linkRequired" in reply
+        ? await request<DraftState>("/api/drawing", "POST", {}, controller.signal)
+        : reply;
+      if (controller.signal.aborted) return;
       if (draft.mock) loadMockDraft();
+      if (draft.account) selectAccountStorage(draft.account.publicId, linking);
       setMock(Boolean(draft.mock));
+      setRequireSignIn(Boolean(draft.requireSignIn));
+      setSignedIn(Boolean(draft.account));
       ready.current = true;
       accept(draft);
-      if (draft.revision === 0) {
+      if (draft.revision === 0 && !draft.account) {
         const existing = localPixels();
         if (existing.length) save(existing);
       } else {
@@ -97,14 +117,15 @@ export function useDrawingDatabase(
       }
       setStatus("ready");
       void refreshLocked(controller.signal);
-    }).catch(() => {
+    }).catch((error) => {
       if (!controller.signal.aborted) {
         setStatus("failed");
-        setProblem("The drawing database is unavailable. Your edits are saved in this browser.");
+        setProblem(linking && error instanceof Error ? error.message :
+          "The drawing database is unavailable. Your edits are saved in this browser.");
       }
     });
     return () => controller.abort();
-  }, [accept, loadMockDraft, localPixels, refreshLocked, restore, save]);
+  }, [accept, loadMockDraft, localPixels, refreshLocked, restore, save, selectAccountStorage]);
 
   useEffect(() => {
     if (status !== "ready") return;
@@ -125,7 +146,8 @@ export function useDrawingDatabase(
     const tick = async () => {
       try {
         const draft = await request<DraftReply>("/api/drawing", "GET", undefined, controller.signal);
-        if (controller.signal.aborted || !draft.enabled || draft.drawing?.id !== drawing.id || draft.drawing.state === "held") return;
+        if (controller.signal.aborted || !draft.enabled || "linkRequired" in draft ||
+            draft.drawing?.id !== drawing.id || draft.drawing.state === "held") return;
         if (draft.drawing.state === "confirmed") {
           const paid = localPixels();
           setLocked((current) => new Map([...current, ...paid]));
@@ -167,5 +189,5 @@ export function useDrawingDatabase(
     });
   }, [accept, localPixels, refreshLocked, restore]);
 
-  return { status, mock, drawing, locked, busy, problem, save, changeHold };
+  return { status, mock, requireSignIn, signedIn, drawing, locked, busy, problem, save, flush, changeHold };
 }

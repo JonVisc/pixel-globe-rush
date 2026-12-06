@@ -4,8 +4,8 @@ import type { NextRequest } from "next/server";
 import { MAX_DRAWING_PIXELS, parseDrawingPixels } from "@/lib/drawing";
 import { DrawingError, isDrawingError } from "@/lib/drawing-store";
 
-const COOKIE = "pixel_earth_owner";
-const MOCK_COOKIE = "pixel_earth_mock_owner";
+const COOKIE = "pixel_globe_rush_owner";
+const MOCK_COOKIE = "pixel_globe_rush_mock_owner";
 const UUID = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
 const NO_STORE = { "Cache-Control": "no-store" };
 
@@ -13,13 +13,18 @@ export function validDrawingId(id: unknown): id is string {
   return typeof id === "string" && UUID.test(id);
 }
 
-export function draftOwner(request: NextRequest, mock = false) {
+export function guestCookie(request: NextRequest, mock = false) {
   const saved = request.cookies.get(mock ? MOCK_COOKIE : COOKIE)?.value;
-  return validDrawingId(saved) ? saved : randomUUID();
+  return validDrawingId(saved) ? saved : undefined;
 }
 
-export function drawingReply(data: unknown, owner?: string, status = 200, mock = false) {
+export function draftOwner(request: NextRequest, mock = false) {
+  return guestCookie(request, mock) ?? randomUUID();
+}
+
+export function drawingReply(data: unknown, owner?: string | null, status = 200, mock = false) {
   const response = NextResponse.json(data, { status, headers: NO_STORE });
+  if (owner === null) response.cookies.delete(mock ? MOCK_COOKIE : COOKIE);
   if (owner) response.cookies.set(mock ? MOCK_COOKIE : COOKIE, owner, {
     httpOnly: true,
     secure: process.env.NODE_ENV === "production",
@@ -59,7 +64,7 @@ export function drawingFailure(error: unknown) {
     return drawingReply({ error: error.message, code: error.code, conflicts: error.conflicts }, undefined, error.status);
   }
   // Database errors can include connection details. Log only the error class and code.
-  console.error("Pixel Earth drawing request failed", error instanceof Error ? error.name : "UnknownError",
+  console.error("Pixel Globe Rush drawing request failed", error instanceof Error ? error.name : "UnknownError",
     typeof error === "object" && error !== null && "code" in error ? error.code : undefined);
   return drawingReply({ error: "The drawing database is temporarily unavailable.", code: "database_unavailable" }, undefined, 503);
 }

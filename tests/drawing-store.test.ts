@@ -2,11 +2,13 @@ import assert from "node:assert/strict";
 import { randomUUID } from "node:crypto";
 import { readFile } from "node:fs/promises";
 import { test } from "node:test";
+import type { TestContext } from "node:test";
 import { Pool } from "pg";
 import { COLUMNS, ROWS } from "@/lib/pixel-grid";
 import { parseDrawingPixels } from "@/lib/drawing";
 import type { PixelEntry } from "@/lib/drawing";
 import { confirmDrawing, DrawingError, getDraft, holdDrawing, listConfirmedPixels, releaseDrawing, saveDraft } from "@/lib/drawing-store";
+import { findSignedInOwner, linkDrawingOwner } from "@/lib/drawing-owner";
 
 test("drawing input rejects duplicate or invalid pixels and sorts the accepted selection", () => {
   assert.deepEqual(parseDrawingPixels([[2, "#FF8B38"], [1, "#123456"]]), [[1, "#123456"], [2, "#ff8b38"]]);
@@ -25,9 +27,7 @@ function hasCode(code: string) {
   return (error: unknown) => error instanceof DrawingError && error.code === code;
 }
 
-test("PostgreSQL drafts, competing reservations, expiry, and paid locks are transactional", {
-  skip: !testDatabase && "Set TEST_DATABASE_URL to exercise a real PostgreSQL database"
-}, async (t) => {
+async function isolatedDatabase(t: TestContext) {
   const admin = new Pool({ connectionString: testDatabase });
   const schema = `pixel_test_${randomUUID().replaceAll("-", "")}`;
   await admin.query(`CREATE SCHEMA ${schema}`);
@@ -41,6 +41,18 @@ test("PostgreSQL drafts, competing reservations, expiry, and paid locks are tran
     }
   });
   await pool.query(await readFile(new URL("../db/migrations/001-pixel-drawings.sql", import.meta.url), "utf8"));
+  return pool;
+}
+
+async function migrateOwners(pool: Pool) {
+  await pool.query(await readFile(new URL("../db/migrations/002-durable-owners.sql", import.meta.url), "utf8"));
+}
+
+test("PostgreSQL drafts, competing reservations, expiry, and paid locks are transactional", {
+  skip: !testDatabase && "Set TEST_DATABASE_URL to exercise a real PostgreSQL database"
+}, async (t) => {
+  const pool = await isolatedDatabase(t);
+  await migrateOwners(pool);
 
   const first = randomUUID();
   const second = randomUUID();
@@ -95,4 +107,57 @@ test("PostgreSQL drafts, competing reservations, expiry, and paid locks are tran
   await assert.rejects(confirmDrawing(pool, independent.drawing.id, "receipt-b", 100), hasCode("inactive_hold"));
   assert.equal((await releaseDrawing(pool, loserId, recycled.drawing.id)).drawing?.state, "released");
   assert.equal((await holdDrawing(pool, third, [[free, teal]], independent.revision)).drawing?.state, "held");
+});
+
+test("existing drafts and paid claims survive the owner migration and sign-in", {
+  skip: !testDatabase && "Set TEST_DATABASE_URL to exercise a real PostgreSQL database"
+}, async (t) => {
+  const pool = await isolatedDatabase(t);
+  const guest = randomUUID();
+  const purchase = randomUUID();
+  await pool.query("INSERT INTO pixel_drafts (owner_id, pixels, revision) VALUES ($1, $2, 4)",
+    [guest, JSON.stringify(selection(1051))]);
+  await pool.query(
+    `INSERT INTO pixel_drawings (id, owner_id, pixels, state, expires_at, amount_cents, confirmed_at, payment_reference)
+     VALUES ($1, $2, $3, 'confirmed', current_timestamp, 100, current_timestamp, 'legacy-receipt')`,
+    [purchase, guest, JSON.stringify(selection(1050))]);
+  await pool.query("INSERT INTO pixel_claims (pixel_index, drawing_id, color) VALUES (1050, $1, $2)", [purchase, orange]);
+
+  await migrateOwners(pool);
+  const migrated = await getDraft(pool, guest);
+  assert.equal(migrated.revision, 4);
+  assert.equal(migrated.drawing?.id, purchase);
+  assert.deepEqual(migrated.pixels, selection(1051));
+
+  const subject = "clerk:test-new-account";
+  const [first, retry] = await Promise.all([linkDrawingOwner(pool, subject, guest), linkDrawingOwner(pool, subject, guest)]);
+  assert.deepEqual(first, retry);
+  assert.equal(first.id, guest);
+  assert.notEqual(first.publicId, first.id);
+  assert.deepEqual(await findSignedInOwner(pool, subject), first);
+  assert.deepEqual(await getDraft(pool, guest, subject), migrated);
+  assert.deepEqual((await getDraft(pool, guest)).pixels, []);
+  assert.deepEqual((await getDraft(pool, guest, "clerk:someone-else")).pixels, []);
+  await assert.rejects(saveDraft(pool, guest, [], 4), hasCode("owner_mismatch"));
+  await assert.rejects(saveDraft(pool, guest, [], 4, "clerk:someone-else"), hasCode("owner_mismatch"));
+  await assert.rejects(holdDrawing(pool, guest, selection(1051), 4), hasCode("owner_mismatch"));
+  const differentSubject = "clerk:someone-else";
+  const differentAccount = await linkDrawingOwner(pool, differentSubject, guest);
+  assert.notEqual(differentAccount.id, first.id);
+  assert.deepEqual((await getDraft(pool, differentAccount.id, differentSubject)).pixels, []);
+  assert.equal((await saveDraft(pool, guest, selection(1052), 4, subject)).revision, 5);
+  assert.deepEqual((await listConfirmedPixels(pool, -1)).pixels, selection(1050));
+  assert.equal((await confirmDrawing(pool, purchase, "legacy-receipt", 100)).id, purchase);
+
+  const secondBrowser = randomUUID();
+  await saveDraft(pool, secondBrowser, selection(1053), 0);
+  assert.deepEqual(await linkDrawingOwner(pool, subject, secondBrowser), first);
+  assert.deepEqual((await getDraft(pool, guest, subject)).pixels, selection(1052, 1053));
+  assert.deepEqual((await getDraft(pool, secondBrowser)).pixels, []);
+
+  const conflict = randomUUID();
+  await saveDraft(pool, conflict, [[1053, teal]], 0);
+  await assert.rejects(linkDrawingOwner(pool, subject, conflict), hasCode("draft_link_conflict"));
+  assert.deepEqual((await getDraft(pool, conflict)).pixels, [[1053, teal]]);
+  assert.deepEqual((await getDraft(pool, guest, subject)).pixels, selection(1052, 1053));
 });

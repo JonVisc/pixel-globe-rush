@@ -10,8 +10,8 @@ import type { PixelEntry } from "@/lib/drawing";
 import { MAX_DRAWING_PIXELS } from "@/lib/drawing";
 import { useDrawingDatabase } from "@/lib/use-drawing-database";
 
-const STORAGE_KEY = "pixel-earth:paint-draft:v1";
-const MOCK_STORAGE_KEY = "pixel-earth:mock-paint-draft:v1";
+const STORAGE_KEY = "pixel-globe-rush:paint-draft:v1";
+const MOCK_STORAGE_KEY = "pixel-globe-rush:mock-paint-draft:v1";
 type Stroke = { last: PixelCell | null; changes: PaintChanges; color: string | null; size: BrushSize };
 let eligibilityRequest: Promise<Uint8Array> | undefined;
 
@@ -91,7 +91,16 @@ export function usePaintDraft(color: string | null, size: BrushSize, paintMode: 
     }
     setPainted(new Map(current.current));
   }, []);
-  const database = useDrawingDatabase(restore, readLocal, loadMockDraft);
+  const selectAccountStorage = useCallback((publicId: string, linked: boolean) => {
+    storageKey.current = `${STORAGE_KEY}:account:${publicId}`;
+    if (!linked) return;
+    try {
+      window.localStorage.removeItem(STORAGE_KEY);
+    } catch {
+      setStorageError(true);
+    }
+  }, []);
+  const database = useDrawingDatabase(restore, readLocal, loadMockDraft, selectAccountStorage);
   const { save: saveDatabase, locked } = database;
   const save = useCallback(() => {
     saveLocal();
@@ -157,9 +166,15 @@ export function usePaintDraft(color: string | null, size: BrushSize, paintMode: 
   const undo = useCallback(() => moveInHistory("undo"), [moveInHistory]);
   const redo = useCallback(() => moveInHistory("redo"), [moveInHistory]);
 
-  function placeHold() {
+  function startMockCheckout() {
     input.end();
     database.changeHold("POST", readLocal());
+  }
+
+  function prepareSignIn() {
+    input.end();
+    database.save(readLocal());
+    return database.flush();
   }
 
   function releaseHold() {
@@ -177,7 +192,7 @@ export function usePaintDraft(color: string | null, size: BrushSize, paintMode: 
     skippedWater && color !== null ? "Paint is available on land and its immediate neighbors." : undefined;
 
   return {
-    painted, visiblePaint, input, ...availability, undo, redo, storageError, database, placeHold, releaseHold, confirmMock,
-    brushReady: Boolean(eligible), eligibilityNote
+    painted, visiblePaint, input, ...availability, undo, redo, storageError, database, startMockCheckout, releaseHold, confirmMock,
+    brushReady: Boolean(eligible), eligibilityNote, prepareSignIn
   };
 }
