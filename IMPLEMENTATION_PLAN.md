@@ -71,7 +71,7 @@ Use the mobile and purchase-policy checks as sign-off for public launch. The liv
 ### Step 9 first pass and hosted preview
 
 - Start with touch painting, map navigation, safe areas, and drawing review using the existing stylesheet. Test on narrow Chromium viewports locally, then use a hosted preview to test iOS Safari and Android Chrome. Verify sign-in and the Stripe return and cancellation paths after the test-mode integration in Step 7.
-- Deploy to Vercel Preview with a separate hosted PostgreSQL database and a Preview-scoped `DATABASE_URL`. Run `npm run db:migrate` against that database before the first smoke test. Use `npm ci` for installation so Vercel follows the repository’s npm workflow. Use development Clerk credentials if testing sign-in.
+- Deploy to Vercel Preview with a separate hosted PostgreSQL database and a Preview-scoped `DATABASE_URL`. Vercel installs with `npm ci` and runs the migration script before the app build. Use development Clerk credentials if testing sign-in.
 - Smoke-test draft persistence across reloads, overlap in two browser sessions, and anonymous sharing from seeded confirmed purchases. Check query latency with representative data before enabling live payments. The hosted preview can run these checks before Stripe checkout is available.
 
 ### PostgreSQL index review

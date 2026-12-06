@@ -46,6 +46,8 @@ Choose **Shareable Link** in the confirmation dialog or on a pixel you own to co
 2. Set `DATABASE_URL` in `.env.local` using the connection string for that database.
 3. Run `npm run db:migrate`, then restart the app. The migration command records applied files and can be run again safely.
 
+Vercel runs those migrations before each build using the target environment’s `DATABASE_URL`. Use a separate PostgreSQL database for Preview. The database role needs permission to apply the SQL migrations. A migration failure stops the deployment build.
+
 An HTTP-only browser cookie identifies each anonymous draft. Previous reservations still expire automatically and can be released from the drawing review. With no database configured, the app still supports browser-only painting and price previews.
 
 ### Buyer sign-in
