@@ -1,7 +1,7 @@
 "use client";
 
 import { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState } from "react";
-import type { KeyboardEvent, PointerEvent } from "react";
+import type { KeyboardEvent, PointerEvent, TouchEvent } from "react";
 import { useCameraTransition } from "@/lib/camera-transition";
 import { createLandMask, drawLand, loadLand } from "@/lib/land";
 import { cellFromIndex, COLUMNS, project, projectedToCell, ROWS, WORLD_WIDTH_KM, WORLD_HEIGHT_KM, wrapUnit } from "@/lib/pixel-grid";
@@ -46,6 +46,7 @@ export default function EqualAreaMap({ selected, onSelect, offset, painted, high
   const landMask = useMemo(() => land && createLandMask(land, (lat) => project(lat, 0).y), [land]);
   const paintPointer = useRef<number | null>(null);
   const drag = useRef<{ id: number; x: number; y: number; view: View; movement: number } | null>(null);
+  const pinch = useRef<{ distance: number; zoom: number; worldX: number; worldY: number } | null>(null);
   const { start: animateCamera, stop: stopCamera } = useCameraTransition();
   const atWorldView = view.zoom === WORLD_VIEW.zoom && view.x === WORLD_VIEW.x && view.y === WORLD_VIEW.y;
 
@@ -275,6 +276,30 @@ export default function EqualAreaMap({ selected, onSelect, offset, painted, high
     return { x, y, worldX, worldY, onCanvas, cell };
   }
 
+  function zoomWithTouch(event: TouchEvent<HTMLCanvasElement>) {
+    if (paintInput || event.touches.length !== 2) return;
+    const [first, second] = [event.touches[0], event.touches[1]];
+    const bounds = event.currentTarget.getBoundingClientRect();
+    const x = (first.clientX + second.clientX) / 2 - bounds.left - bounds.width / 2 - offset[0];
+    const y = (first.clientY + second.clientY) / 2 - bounds.top - bounds.height / 2 - offset[1];
+    const distance = Math.max(1, Math.hypot(first.clientX - second.clientX, first.clientY - second.clientY));
+    if (!pinch.current) {
+      stopCamera();
+      drag.current = null;
+      const { worldWidth, worldHeight } = worldSize(bounds.width, bounds.height, view.zoom);
+      pinch.current = { distance, zoom: view.zoom, worldX: view.x + x / worldWidth, worldY: view.y + y / worldHeight };
+      return;
+    }
+    const start = pinch.current;
+    const zoom = Math.max(1, Math.min(MAX_ZOOM, start.zoom * distance / start.distance));
+    const { worldWidth, worldHeight } = worldSize(bounds.width, bounds.height, zoom);
+    setView(zoom === 1 ? WORLD_VIEW : { x: wrapUnit(start.worldX - x / worldWidth), y: clampY(start.worldY - y / worldHeight), zoom });
+  }
+
+  function endPinch(event: TouchEvent<HTMLCanvasElement>) {
+    if (event.touches.length < 2) pinch.current = null;
+  }
+
   function startDrag(event: PointerEvent<HTMLCanvasElement>) {
     if (!event.isPrimary || event.button !== 0) return;
     stopCamera();
@@ -368,6 +393,7 @@ export default function EqualAreaMap({ selected, onSelect, offset, painted, high
       <canvas ref={canvas} className={paintInput ? "map-canvas is-painting" : "map-canvas"} tabIndex={0}
         aria-label="Equal-area world map. Use arrow keys to select adjacent pixels."
         onPointerDown={startDrag} onPointerMove={pan} onPointerUp={endDrag}
+        onTouchStart={zoomWithTouch} onTouchMove={zoomWithTouch} onTouchEnd={endPinch} onTouchCancel={endPinch}
         onPointerCancel={clearPointer}
         onLostPointerCapture={clearPointer}
         onKeyDown={navigate} />

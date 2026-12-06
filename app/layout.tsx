@@ -1,4 +1,4 @@
-import type { Metadata } from "next";
+import type { Metadata, Viewport } from "next";
 import { BuyerAccountProvider } from "@/components/BuyerAccount";
 import { buyerAuthEnabled } from "@/lib/buyer-auth";
 import "./globals.css";
@@ -12,6 +12,8 @@ export const metadata: Metadata = {
   openGraph: { type: "website", siteName: "Pixel Globe Rush", title, description },
   twitter: { card: "summary", title, description }
 };
+
+export const viewport: Viewport = { viewportFit: "cover" };
 
 export default function RootLayout({ children }: Readonly<{ children: React.ReactNode }>) {
   return (

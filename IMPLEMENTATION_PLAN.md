@@ -68,6 +68,24 @@ Backfill stable owners from existing draft owner IDs and preserve confirmed clai
 
 Use the mobile and purchase-policy checks as sign-off for public launch. The live payment checks in Step 8 can be completed before public promotion.
 
+### Step 9 first pass and hosted preview
+
+- Start with touch painting, map navigation, safe areas, and drawing review using the existing stylesheet. Test on narrow Chromium viewports locally, then use a hosted preview to test iOS Safari and Android Chrome. Verify sign-in and the Stripe return and cancellation paths after the test-mode integration in Step 7.
+- Deploy to Vercel Preview with a separate hosted PostgreSQL database and a Preview-scoped `DATABASE_URL`. Run `npm run db:migrate` against that database before the first smoke test. Use `npm ci` for installation so Vercel follows the repository’s npm workflow. Use development Clerk credentials if testing sign-in.
+- Smoke-test draft persistence across reloads, overlap in two browser sessions, and anonymous sharing from seeded confirmed purchases. Check query latency with representative data before enabling live payments. The hosted preview can run these checks before Stripe checkout is available.
+
+### PostgreSQL index review
+
+| Read or write path | Index coverage |
+| --- | --- |
+| Find the owner, read one draft, or link sign-in | `owners` and `pixel_drafts` primary keys and the unique `owners.auth_subject` constraint support direct lookups. |
+| Find an owner’s latest drawing | `pixel_drawings_by_owner` matches the owner filter and newest-first sort. |
+| Acquire pixels and look up a selected pixel | The `pixel_claims` primary key enforces one claim per grid cell. |
+| Page through published pixels or read a shared purchase | The confirmed-pixel partial index supports pagination, and `pixel_claims_by_drawing` supports lookup by purchase. |
+| Poll for overlapping drafts | PostgreSQL expands the recent drafts’ JSON arrays. With 30,000 synthetic drafts and 600 recent drafts of 100 pixels each, a one-pixel no-overlap request took 18 ms locally. A B-tree on `updated_at` left the sequential scan in place. For a 100-pixel no-overlap request, the current query took 607 ms and a JSONB containment rewrite took 330 ms. The rewrite’s plan did not use its candidate 126 MB GIN index. These are single local measurements on synthetic data. |
+
+The relational prototype used `draft_pixels` with primary key `(owner_id, pixel_index)`, a foreign key to `pixel_drafts`, and a secondary index on `(pixel_index, owner_id)`. With three million draft-pixel rows, the 100-pixel no-overlap lookup used the secondary index and ran in 0.07 ms. Replacing 100 rows took about 0.47 ms and the secondary index occupied 64 MB. This prototype used integer owner IDs and omitted application transaction and paid-claim checks. Verify with UUIDs, real save traffic, and contention before approval and a migration. For Step 7, verify payment-reference and provider-event uniqueness, plus indexes for reconciliation queries, against the approved payment schema.
+
 Run tests, lint, and type checking at each checkpoint. Run PostgreSQL integration tests for schema and transaction changes. Verify visible changes on the globe in a WebGL 2 browser and on the map with keyboard navigation.
 
 ## Open decisions

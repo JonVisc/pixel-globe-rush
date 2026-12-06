@@ -189,3 +189,35 @@ button { font: inherit; color: inherit; }
   border: 1px solid var(--line); border-radius: 5px; background: #142437; font-size: 12px;
 }
 .drawing-actions button:disabled { cursor: default; opacity: .45; }
+
+@media (max-width: 640px), (pointer: coarse) and (max-height: 540px) {
+  .topbar {
+    padding-top: max(8px, env(safe-area-inset-top));
+    padding-left: max(12px, env(safe-area-inset-left));
+    padding-right: max(12px, env(safe-area-inset-right));
+    flex-wrap: wrap;
+  }
+  .topbar-tools { flex-wrap: wrap; max-width: 100%; }
+  .workspace { --bottom-inset: max(var(--view-inset), env(safe-area-inset-bottom)); }
+  .globe-hint, .info-panel, .paint-tools { bottom: var(--bottom-inset); }
+  .map-tools button, .topbar-tools button, .paint-tools button, .drawing-review button, .pixel-content-actions button, .purchase-link button {
+    min-height: 44px; min-width: 44px;
+  }
+  .paint-tools {
+    max-height: 47%; overflow-y: auto; overscroll-behavior: contain;
+    left: max(var(--view-inset), env(safe-area-inset-left));
+    right: max(var(--view-inset), env(safe-area-inset-right));
+  }
+  .paint-tools .paint-segment button { padding-block: 5px; }
+  .paint-tools kbd { display: none; }
+  .paint-swatches { flex-wrap: wrap; }
+  .paint-tools .paint-swatch, .paint-swatches input { width: 44px; height: 44px; }
+  .drawing-review { max-height: calc(100dvh - env(safe-area-inset-top) - env(safe-area-inset-bottom) - 28px); }
+  .drawing-review:not(.paint-prompt) { overscroll-behavior: contain; }
+  .pixel-content-editor :is(textarea, input) { font-size: 16px; }
+}
+
+@media (max-width: 390px) {
+  .topbar-tools { width: 100%; justify-content: space-between; }
+  .paint-mode-banner { top: calc(var(--view-inset) + 54px); }
+}

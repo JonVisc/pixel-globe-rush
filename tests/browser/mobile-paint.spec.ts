@@ -1,0 +1,41 @@
+import { expect, test } from "@playwright/test";
+import { selectMapCell } from "./map-cell";
+
+test.use({ viewport: { width: 375, height: 667 }, isMobile: true, hasTouch: true });
+
+test("a phone-sized map supports pinch zoom, touch painting, undo, and drawing review", async ({ page, context }) => {
+  await page.goto("/");
+  await page.getByRole("button", { name: "Equal-area map" }).tap();
+  const map = page.locator(".map-canvas");
+  const bounds = await map.boundingBox();
+  if (!bounds) throw new Error("The map canvas has no bounds.");
+  const center = { x: bounds.x + bounds.width / 2, y: bounds.y + bounds.height / 2 };
+  const session = await context.newCDPSession(page);
+  await session.send("Input.dispatchTouchEvent", {
+    type: "touchStart", touchPoints: [{ ...center, x: center.x - 25 }, { ...center, x: center.x + 25 }]
+  });
+  await session.send("Input.dispatchTouchEvent", {
+    type: "touchMove", touchPoints: [{ ...center, x: center.x - 90 }, { ...center, x: center.x + 90 }]
+  });
+  await session.send("Input.dispatchTouchEvent", { type: "touchEnd", touchPoints: [] });
+  await expect(page.getByRole("button", { name: "Zoom out" })).toBeEnabled();
+  await expect(page.getByRole("complementary", { name: "Location information" })).toHaveCount(0);
+
+  await page.getByRole("button", { name: "World view" }).tap();
+  await selectMapCell(page, 1494, 389);
+  for (let scale = 1; scale < 128; scale *= 2) await page.getByRole("button", { name: "Zoom in" }).tap();
+  await page.getByRole("button", { name: "Paint", exact: true }).tap();
+  await expect(map).toHaveClass(/is-painting/);
+  await page.touchscreen.tap(center.x, center.y);
+  await expect(page.locator(".paint-count")).toHaveText("1 pixel");
+
+  const review = page.getByRole("button", { name: "Review drawing" });
+  const reviewBox = await review.boundingBox();
+  expect(reviewBox?.height).toBeGreaterThanOrEqual(44);
+  await review.tap();
+  const dialog = page.getByRole("dialog", { name: "Review drawing" });
+  await expect(dialog.getByText("$1.00 USD", { exact: true })).toBeVisible();
+  await dialog.getByRole("button", { name: "Keep painting" }).tap();
+  await page.getByRole("button", { name: "Undo", exact: true }).tap();
+  await expect(review).toBeDisabled();
+});
