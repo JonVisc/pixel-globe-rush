@@ -5,6 +5,7 @@ import { NextRequest } from "next/server";
 import { GET as readDraft, PUT as saveDraft } from "@/app/api/drawing/route";
 import { PATCH, POST } from "@/app/api/drawing/hold/route";
 import { GET as readPublicPixels } from "@/app/api/pixels/route";
+import { GET as readContent, PUT as writeContent } from "@/app/api/pixels/content/route";
 import { mockDrawingEnabled } from "@/lib/drawing-backend";
 import { HOLD_MINUTES } from "@/lib/drawing";
 import type { DraftState, PixelEntry } from "@/lib/drawing";
@@ -176,4 +177,59 @@ test("the mock checkout stays disabled in production even with the mock flag", a
     method: "PATCH", body: JSON.stringify({ id: "00000000-0000-0000-0000-000000000000" })
   }));
   assert.equal(response.status, 404);
+});
+
+test("the pixel-content routes keep public data read-only and reject mixed-owner edits in full", async (t) => {
+  setMockEnvironment(t, "development");
+  const draftUrl = "http://localhost/api/drawing";
+  const holdUrl = draftUrl + "/hold";
+  const contentUrl = "http://localhost/api/pixels/content";
+  const index = 134 * COLUMNS + 1666;
+  const foreignIndex = 387 * COLUMNS + 1483;
+  const read = (pixel = index, cookie?: string) => readContent(new NextRequest(`${contentUrl}?index=${pixel}`, {
+    headers: cookie ? { cookie } : undefined
+  }));
+  const session = (await readDraft(new NextRequest(draftUrl))).cookies.get("pixel_globe_rush_mock_owner");
+  assert(session);
+  const cookie = `${session.name}=${session.value}`;
+  const headers = { cookie, "content-type": "application/json" };
+  const write = (input: unknown, requestHeaders: Record<string, string> = headers) => writeContent(new NextRequest(contentUrl, {
+    method: "PUT", headers: requestHeaders, body: JSON.stringify(input)
+  }));
+
+  const invalidIndex = await readContent(new NextRequest(contentUrl + "?index=-1"));
+  assert.equal(invalidIndex.status, 400);
+  const reserved = await POST(new NextRequest(holdUrl, {
+    method: "POST", headers, body: JSON.stringify({ pixels: [[index, "#ff8b38"]], revision: 0 })
+  }));
+  assert.equal(reserved.status, 200);
+  const draft: DraftState = await reserved.json();
+  assert(draft.drawing);
+  assert.deepEqual(await (await read()).json(), { selection: null });
+  assert.equal((await PATCH(new NextRequest(holdUrl, {
+    method: "PATCH", headers, body: JSON.stringify({ id: draft.drawing.id })
+  }))).status, 200);
+
+  const input = { indices: [index], statement: "A public statement", websiteUrl: "https://example.com" };
+  assert.equal((await write(input, { "content-type": "application/json" })).status, 401);
+  assert.equal((await write({ ...input, websiteUrl: "javascript:alert(1)" })).status, 400);
+  assert.equal((await write(input)).status, 200);
+
+  const foreignBefore = await (await read(foreignIndex)).json();
+  const mixed = await write({ ...input, indices: [index, foreignIndex], statement: "Attempted overwrite" });
+  assert.equal(mixed.status, 403);
+  assert.deepEqual(await (await read(foreignIndex)).json(), foreignBefore);
+
+  const publicReply = await read();
+  assert.equal(publicReply.headers.get("cache-control"), "no-store");
+  const { selection } = await publicReply.json();
+  assert.notEqual(selection.ownerPublicId, session.value);
+  assert.deepEqual(selection, {
+    ownerPublicId: selection.ownerPublicId,
+    content: { statement: input.statement, websiteUrl: "https://example.com/" },
+    canEdit: false,
+    matching: [index],
+    other: []
+  });
+  assert.deepEqual((await (await read(index, cookie)).json()).selection, { ...selection, canEdit: true });
 });
