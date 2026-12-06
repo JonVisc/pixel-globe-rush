@@ -2,17 +2,18 @@ import { existsSync } from "node:fs";
 import { readdir, readFile } from "node:fs/promises";
 import { loadEnvFile } from "node:process";
 import pg from "pg";
+import { databaseConnectionOptions } from "../lib/postgres-connection.mjs";
 
 if (existsSync(".env.local")) loadEnvFile(".env.local");
 if (existsSync(".env")) loadEnvFile(".env");
 
-const connectionString = process.env.DATABASE_URL?.trim();
-if (!connectionString) {
+const connection = databaseConnectionOptions();
+if (!connection.connectionString) {
   console.error("Set DATABASE_URL before running migrations.");
   process.exit(1);
 }
 
-const pool = new pg.Pool({ connectionString, connectionTimeoutMillis: 5000 });
+const pool = new pg.Pool({ ...connection, connectionTimeoutMillis: 5000 });
 const directory = new URL("../db/migrations/", import.meta.url);
 
 try {
