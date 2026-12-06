@@ -140,6 +140,15 @@ button { font: inherit; color: inherit; }
 .drawing-total { display: flex; justify-content: space-between; flex-wrap: wrap; gap: 8px; padding: 12px 0; border-top: 1px solid var(--line); font-size: 13px; }
 .drawing-review .paint-primary { margin-top: 6px; }
 
+.paint-prompt {
+  position: absolute; inset: auto calc(min(350px, 45%) + 2 * var(--view-inset)) var(--view-inset) var(--view-inset);
+  z-index: 3; width: auto; max-width: 360px; max-height: 100%; margin: 0 auto; padding: 14px 16px; overflow: auto;
+}
+.paint-prompt h2 { margin-bottom: 4px; font-size: 18px; }
+@media (max-width: 640px) {
+  .paint-prompt { inset: auto var(--view-inset) calc(min(43%, 340px) + 2 * var(--view-inset)); }
+}
+
 @media (max-width: 430px) {
   .topbar-tools { gap: 4px; }
   .paint-toggle, .paint-tools button { padding-inline: 6px; font-size: 11px; }

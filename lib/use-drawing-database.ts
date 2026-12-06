@@ -28,6 +28,7 @@ export function useDrawingDatabase(
   const [signedIn, setSignedIn] = useState(false);
   const [drawing, setDrawing] = useState<Drawing | null>(null);
   const [locked, setLocked] = useState<PaintedPixels>(() => new Map());
+  const [ownershipLoaded, setOwnershipLoaded] = useState(false);
   const [busy, setBusy] = useState(false);
   const [problem, setProblem] = useState("");
   const ready = useRef(false);
@@ -53,7 +54,10 @@ export function useDrawingDatabase(
         for (const [index, color] of page.pixels) result.set(index, color);
         next = page.next;
       }
-      if (!signal?.aborted && lockedRequest.current === generation) setLocked(result);
+      if (!signal?.aborted && lockedRequest.current === generation) {
+        setLocked(result);
+        setOwnershipLoaded(true);
+      }
     } catch {
       // Keep the last known confirmed colors. Reserving still checks the live database.
     }
@@ -189,5 +193,5 @@ export function useDrawingDatabase(
     });
   }, [accept, localPixels, refreshLocked, restore]);
 
-  return { status, mock, requireSignIn, signedIn, drawing, locked, busy, problem, save, flush, changeHold };
+  return { status, mock, requireSignIn, signedIn, drawing, locked, ownershipLoaded, busy, problem, save, flush, changeHold };
 }

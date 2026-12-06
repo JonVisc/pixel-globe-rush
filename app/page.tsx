@@ -35,6 +35,7 @@ function isEditingField(target: EventTarget | null) {
 export default function Home() {
   const [view, setView] = useState<View>("globe");
   const [selected, setSelected] = useState<PixelCell | null>(null);
+  const [dismissedPaintPrompt, setDismissedPaintPrompt] = useState<string | null>(null);
   const [lookup, setLookup] = useState<Lookup | null>(null);
   const [offset, setOffset] = useState(CENTER);
   const [resetCount, setResetCount] = useState(0);
@@ -45,7 +46,7 @@ export default function Home() {
   const [brushSize, setBrushSize] = useState<BrushSize>(1);
   const [paintColor, setPaintColor] = useState("#ff8b38");
   const [reviewing, setReviewing] = useState(false);
-  const draft = usePaintDraft(paintTool === "eraser" ? null : paintColor, brushSize, paintMode);
+  const draft = usePaintDraft(paintTool === "eraser" ? null : paintColor, brushSize, paintMode || (view === "globe" && selected !== null));
   const { database, input, undo, redo } = draft;
   const editBlocked = database.status === "loading" || database.busy || database.drawing?.state === "held";
   const activePaintTool = temporaryMove ? "move" : paintTool;
@@ -61,11 +62,16 @@ export default function Home() {
   const currentOffset = useRef(CENTER);
   const targetOffset = useRef(CENTER);
   const { start: animateOffset } = useCameraTransition();
-  const hasSelection = selected !== null;
+  const showLocationDetails = selected !== null && !paintMode;
   const selectedId = selected?.id;
+  const selectedIndex = selected ? selected.row * COLUMNS + selected.col : undefined;
+  const showPaintPrompt = view === "globe" && !paintMode && !reviewing && !editBlocked &&
+    selectedId !== dismissedPaintPrompt && selectedIndex !== undefined && draft.eligible?.[selectedIndex] === 1 &&
+    (database.ownershipLoaded || database.status === "offline") && !database.locked.has(selectedIndex);
   const select = useCallback((cell: PixelCell) => {
     if (paintMode) return;
     logPixelInteraction(view, "pixel selected", { ...cell, repeated: cell.id === selectedId });
+    if (selectedId !== cell.id) setDismissedPaintPrompt(null);
     setSelected((current) => current?.id === cell.id ? current : cell);
   }, [paintMode, selectedId, view]);
 
@@ -81,7 +87,7 @@ export default function Home() {
 
   function changePaintMode(active: boolean) {
     input.end();
-    setSelected(null);
+    if (active && selected) setDismissedPaintPrompt(selected.id);
     setPaintMode(active);
   }
 
@@ -157,7 +163,7 @@ export default function Home() {
     if (process.env.NODE_ENV === "production") return;
     const stage = event.currentTarget.getBoundingClientRect();
     const target = event.target instanceof Element ? event.target : null;
-    const control = target?.closest(".info-panel, .map-tools, .map-credits, .paint-tools");
+    const control = target?.closest(".info-panel, .map-tools, .map-credits, .paint-tools, .paint-prompt");
     logPixelInteraction(view, "pointer released", {
       pointerId: event.pointerId,
       time: event.timeStamp,
@@ -186,7 +192,7 @@ export default function Home() {
       });
     }
 
-    if (!hasSelection || !stage || !details) {
+    if (!showLocationDetails || !stage || !details) {
       moveOffset(...CENTER);
       return;
     }
@@ -206,16 +212,16 @@ export default function Home() {
     observer.observe(stage);
     observer.observe(details);
     return () => observer.disconnect();
-  }, [animateOffset, hasSelection]);
+  }, [animateOffset, showLocationDetails]);
 
   useEffect(() => {
-    if (!hasSelection) return;
+    if (!showLocationDetails) return;
     function dismiss(event: KeyboardEvent) {
       if (event.key === "Escape") setSelected(null);
     }
     window.addEventListener("keydown", dismiss);
     return () => window.removeEventListener("keydown", dismiss);
-  }, [hasSelection]);
+  }, [showLocationDetails]);
 
   useEffect(() => {
     if (!selected) return;
@@ -281,7 +287,9 @@ export default function Home() {
 
         {paintMode && (
           <>
-            <p className="paint-mode-banner" role="status">You’re in Paint mode</p>
+            <p className="paint-mode-banner" role="status">
+              {selectedId ? `Paint mode · Selected pixel ${selectedId}` : "You’re in Paint mode"}
+            </p>
             <PaintTools tool={activePaintTool} setTool={changePaintTool} size={brushSize} setSize={setBrushSize}
               color={paintColor} setColor={setPaintColor} count={draft.painted.size} canUndo={draft.canUndo}
               undo={undo} canRedo={draft.canRedo} redo={redo} storageError={draft.storageError} onReview={() => setReviewing(true)}
@@ -300,11 +308,27 @@ export default function Home() {
             close={() => setReviewing(false)} />
         )}
 
+        {showPaintPrompt && (
+          <dialog open className="drawing-review paint-prompt" aria-labelledby="paint-prompt-title">
+            <h2 id="paint-prompt-title">Switch to Paint Mode?</h2>
+            <div className="drawing-actions">
+              <button type="button" className="paint-primary" onClick={() => {
+                changePaintMode(true);
+                workspace.current?.focus({ preventScroll: true });
+              }}>Switch to Paint Mode</button>
+              <button type="button" className="panel-dismiss" onClick={() => {
+                setDismissedPaintPrompt(selectedId ?? null);
+                workspace.current?.focus({ preventScroll: true });
+              }}>Keep exploring</button>
+            </div>
+          </dialog>
+        )}
+
         {!paintMode && !selected && <p className="globe-hint">
           {view === "globe" ? "Drag to rotate · Scroll or pinch to zoom · Select a pixel" : "Drag to pan · Scroll to zoom · Select a pixel"}
         </p>}
 
-        {selected && (
+        {!paintMode && selected && (
           <aside className="info-panel" ref={panel} aria-label="Location information">
             <div className="panel-topline">
               <span>LOCATION</span>

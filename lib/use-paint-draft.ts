@@ -15,7 +15,7 @@ const MOCK_STORAGE_KEY = "pixel-globe-rush:mock-paint-draft:v1";
 type Stroke = { last: PixelCell | null; changes: PaintChanges; color: string | null; size: BrushSize };
 let eligibilityRequest: Promise<Uint8Array> | undefined;
 
-export function usePaintDraft(color: string | null, size: BrushSize, paintMode: boolean) {
+export function usePaintDraft(color: string | null, size: BrushSize, needsEligibility: boolean) {
   const storageKey = useRef(STORAGE_KEY);
   const current = useRef(new Map<number, string>());
   const active = useRef<Stroke | null>(null);
@@ -28,7 +28,7 @@ export function usePaintDraft(color: string | null, size: BrushSize, paintMode: 
   const [skippedWater, setSkippedWater] = useState(false);
 
   useEffect(() => {
-    if (!paintMode) return;
+    if (!needsEligibility) return;
     let active = true;
     eligibilityRequest ??= loadLand().then(createPaintEligibility).catch((error) => {
       eligibilityRequest = undefined;
@@ -40,7 +40,7 @@ export function usePaintDraft(color: string | null, size: BrushSize, paintMode: 
       if (active) setEligible(null);
     });
     return () => { active = false; };
-  }, [paintMode]);
+  }, [needsEligibility]);
 
   useEffect(() => {
     try {
@@ -193,6 +193,6 @@ export function usePaintDraft(color: string | null, size: BrushSize, paintMode: 
 
   return {
     painted, visiblePaint, input, ...availability, undo, redo, storageError, database, startMockCheckout, releaseHold, confirmMock,
-    brushReady: Boolean(eligible), eligibilityNote, prepareSignIn
+    brushReady: Boolean(eligible), eligible, eligibilityNote, prepareSignIn
   };
 }
