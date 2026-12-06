@@ -1,10 +1,13 @@
 import assert from "node:assert/strict";
 import { test } from "node:test";
+import type { TestContext } from "node:test";
 import { NextRequest } from "next/server";
-import { PATCH } from "@/app/api/drawing/hold/route";
+import { GET as readDraft, PUT as saveDraft } from "@/app/api/drawing/route";
+import { PATCH, POST } from "@/app/api/drawing/hold/route";
+import { GET as readPublicPixels } from "@/app/api/pixels/route";
 import { mockDrawingEnabled } from "@/lib/drawing-backend";
 import { HOLD_MINUTES } from "@/lib/drawing";
-import type { PixelEntry } from "@/lib/drawing";
+import type { DraftState, PixelEntry } from "@/lib/drawing";
 import { DrawingError } from "@/lib/drawing-store";
 import { createMockDrawingStore } from "@/lib/mock-drawing-store";
 
@@ -66,7 +69,7 @@ test("mock holds can be released or expire without disturbing a newer owner's ho
   assert.equal(store.holdDrawing("third", pixels, 0).drawing?.state, "held");
 });
 
-test("the mock confirmation endpoint stays disabled in production even with the mock flag", async (t) => {
+function setMockEnvironment(t: TestContext, mode: "development" | "production") {
   const previousMode = process.env.NODE_ENV;
   const previousFlag = process.env.PIXEL_DRAWING_MOCK;
   t.after(() => {
@@ -75,8 +78,77 @@ test("the mock confirmation endpoint stays disabled in production even with the 
     if (previousFlag === undefined) delete process.env.PIXEL_DRAWING_MOCK;
     else process.env.PIXEL_DRAWING_MOCK = previousFlag;
   });
-  Reflect.set(process.env, "NODE_ENV", "production");
+  Reflect.set(process.env, "NODE_ENV", mode);
   process.env.PIXEL_DRAWING_MOCK = "1";
+}
+
+test("the mock painting routes persist edits and publish only confirmed pixels", async (t) => {
+  setMockEnvironment(t, "development");
+  const draftUrl = "http://localhost/api/drawing";
+  const holdUrl = "http://localhost/api/drawing/hold";
+  const publicRequest = new NextRequest("http://localhost/api/pixels");
+  const initialPublic = await (await readPublicPixels(publicRequest)).json();
+
+  const firstSession = await readDraft(new NextRequest(draftUrl));
+  assert.equal(firstSession.status, 200);
+  assert.deepEqual(await firstSession.json(), { enabled: true, mock: true, pixels: [], revision: 0, drawing: null });
+  const owner = firstSession.cookies.get("pixel_earth_mock_owner");
+  assert(owner?.httpOnly);
+  const headers = { cookie: `${owner.name}=${owner.value}`, "content-type": "application/json" };
+
+  const firstSave = await saveDraft(new NextRequest(draftUrl, {
+    method: "PUT", headers, body: JSON.stringify({ pixels: [...pixels].reverse(), revision: 0 })
+  }));
+  assert.equal(firstSave.status, 200);
+  const saved: DraftState = await firstSave.json();
+  assert.equal(saved.revision, 1);
+  assert.deepEqual(saved.pixels, pixels);
+
+  const editedPixels: PixelEntry[] = [[1, "#ab8cff"], [3, "#63c9f4"]];
+  const edit = await saveDraft(new NextRequest(draftUrl, {
+    method: "PUT", headers, body: JSON.stringify({ pixels: editedPixels, revision: saved.revision })
+  }));
+  assert.equal(edit.status, 200);
+  const edited: DraftState = await edit.json();
+  assert.equal(edited.revision, 2);
+  assert.deepEqual(edited.pixels, editedPixels);
+
+  const staleWrite = await saveDraft(new NextRequest(draftUrl, {
+    method: "PUT", headers, body: JSON.stringify({ pixels: [], revision: saved.revision })
+  }));
+  assert.equal(staleWrite.status, 409);
+  assert.equal((await staleWrite.json()).code, "stale_draft");
+
+  const reloaded = await readDraft(new NextRequest(draftUrl, { headers }));
+  assert.equal(reloaded.status, 200);
+  assert.deepEqual(await reloaded.json(), edited);
+  const otherSession = await readDraft(new NextRequest(draftUrl));
+  assert.deepEqual((await otherSession.json()).pixels, []);
+
+  const reservation = await POST(new NextRequest(holdUrl, {
+    method: "POST", headers, body: JSON.stringify({ pixels: edited.pixels, revision: edited.revision })
+  }));
+  assert.equal(reservation.status, 200);
+  const reserved: DraftState = await reservation.json();
+  assert.equal(reserved.drawing?.state, "held");
+  assert.equal(reserved.drawing.count, 2);
+  assert.equal(reserved.drawing.amountCents, 200);
+  assert.deepEqual(await (await readPublicPixels(publicRequest)).json(), initialPublic);
+
+  const confirmation = await PATCH(new NextRequest(holdUrl, {
+    method: "PATCH", headers, body: JSON.stringify({ id: reserved.drawing.id })
+  }));
+  assert.equal(confirmation.status, 200);
+  const confirmed: DraftState = await confirmation.json();
+  assert.equal(confirmed.drawing?.state, "confirmed");
+  assert.deepEqual(confirmed.pixels, []);
+  assert.deepEqual((await (await readPublicPixels(publicRequest)).json()).pixels, [
+    ...editedPixels, ...initialPublic.pixels
+  ]);
+});
+
+test("the mock confirmation endpoint stays disabled in production even with the mock flag", async (t) => {
+  setMockEnvironment(t, "production");
 
   assert.equal(mockDrawingEnabled(), false);
   const response = await PATCH(new NextRequest("http://localhost/api/drawing/hold", {
