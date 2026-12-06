@@ -1,0 +1,69 @@
+# Pixel Globe Rush implementation plan
+
+**Schema status** — The product rules below are agreed. The revised ERD awaits explicit approval before any new migration is written or run.
+
+## Player experience
+
+1. Visitors see purchased colors on the globe and equal-area map. Selecting a paid pixel opens its statement and website alongside the geographic details.
+2. The primary highlight covers all pixels owned by that buyer with the same statement and URL, across islands and purchases. A secondary highlight shows the buyer’s remaining pixels. Both overlays preserve the purchased colors. For blank content, the proposed default is to emphasize the selected cell and show the buyer’s other cells with the secondary highlight.
+3. Visitors can paint anonymously and sign in at checkout. Review shows the unique pixel count and the server-calculated total. Drafts can overlap freely. If any active draft overlaps, show one private banner without counts, cell locations, or buyer identities.
+4. After payment, a buyer can assign a statement and URL to one owned pixel or a selection of pixels. Editing one pixel preserves the content on other pixels.
+
+### Eligible pixels
+
+A pixel qualifies if the land geometry touches it, including at a corner. All eight immediate neighbors of each land-touching pixel also qualify. Eligibility extends one ring from land. Use the same mask in both views and on the server, with longitude wrapping at the antimeridian and latitude stopping at the poles. Small islands omitted by the bundled coastline data will not appear in the mask.
+
+## Checkout
+
+1. Freeze the reviewed pixel indices, colors, price, and currency in a checkout record. The provider collects card details and authorizes the amount. Pixels remain available through draft editing and card entry.
+2. Before capture, atomically acquire claim rows for the entire selection and move the checkout to `securing`. The unique pixel index prevents two checkouts from securing or owning the same cell. If any pixel conflicts, roll back the entire acquisition, cancel the authorization, and return the buyer to their preserved draft.
+3. Capture the authorized amount using an idempotency key. Publish the purchased colors only after verified capture and database confirmation. If capture definitively fails, release the claims. If the outcome is uncertain, keep the claims protected and reconcile with the provider before releasing or confirming them.
+4. A refund or dispute keeps purchased pixels locked for review. Track payment and review status so support can determine what happened.
+
+Draft overlap is advisory. Checkout contention uses claim rows and the associated drawing state to distinguish available, securing, and owned pixels. The current 15-minute hold and mock confirmation provide a baseline for regression tests. The new checkout uses claim protection only while payment finalization is in progress.
+
+## Proposed ERD
+
+```mermaid
+erDiagram
+    OWNERS ||--o| PIXEL_DRAFTS : edits
+    OWNERS ||--o{ PIXEL_DRAWINGS : checks_out
+    PIXEL_DRAWINGS ||--o{ PIXEL_CLAIMS : claims
+    OWNERS ||--o{ PIXEL_CONTENT : publishes
+    PIXEL_CONTENT o|--o{ PIXEL_CLAIMS : appears_on
+    PIXEL_DRAWINGS ||--o{ PAYMENT_ATTEMPTS : tracks
+    PAYMENT_ATTEMPTS ||--o{ PAYMENT_EVENTS : receives
+```
+
+| Entity | Proposed responsibilities |
+| --- | --- |
+| `owners` | Stable owner ID, separate public ID, and optional unique authentication subject for linking an anonymous owner to an account. |
+| `pixel_drafts` | One editable pixel and color selection per owner, with a revision and update timestamp. |
+| `pixel_drawings` | Owner, immutable checkout selection, total in minor units, currency, checkout state, and timestamps. The drawing is the source of the `securing` or `confirmed` state. |
+| `pixel_claims` | One row per claimed grid index, with drawing, paint color, and optional content assignment. The primary key on grid index enforces exclusive availability. |
+| `pixel_content` | Owner, optional statement, and optional website URL. Reuse identical content within an owner’s collection. Changing an individual assignment preserves shared content on other cells. |
+| `payment_attempts` | Drawing, provider references, idempotency key, payment and review status, and timestamps. Limit each drawing to one active payment attempt. |
+| `payment_events` | Verified provider event IDs and processing status, keyed by provider and event ID for safe retries. |
+
+Backfill stable owners from existing draft owner IDs and preserve confirmed claims and payment references. Verify the upgrade against a database containing existing drafts, holds, and confirmed drawings. Resolve legacy in-flight holds before switching checkout behavior.
+
+## Commit checkpoints
+
+| Commit | Deliverable | Acceptance checks |
+| --- | --- | --- |
+| 1. Pin the painting baseline | Cover the existing mock flow and shared draft behavior before changing checkout. | Ordered draft revisions, persisted edits, unique pixel counts, and selection continuity between views. |
+| 2. Enforce land and coastal eligibility | Derive a shared eligibility mask from the existing geometry and grid. | Inland, corner-only land contact, diagonal neighbors, open ocean, and antimeridian wrapping. Both views and checkout agree. |
+| 3. Add buyer identity and ownership | After ERD approval, add the owner schema, backfill existing data, and link anonymous drafts at sign-in. | Draft survives sign-in, legacy confirmed claims remain visible, and accounts can edit only their own pixels. |
+| 4. Add pixel content and highlights | Support single-pixel and bulk edits, details panel content, and two highlight styles. | Same content across islands and purchases, different content for the same owner, isolated single-pixel edits, map keyboard navigation, and view switching. |
+| 5. Show draft overlap | Show one advisory banner based on a boolean overlap query. | Two distinct active drafts can overlap and proceed to checkout. The query exposes no count, locations, or identities and excludes the current buyer. |
+| 6. Implement checkout with fake payments | Prove database acquisition, capture, recovery, and review behavior before integrating the provider. | Real PostgreSQL race with one winner and no partial claims or losing charge. Cover retries, declined and uncertain capture, interrupted confirmation, and locked pixels during refund or dispute review. |
+| 7. Integrate the provider in test mode | Add provider-hosted card collection, verified events, and reconciliation. | Test card authentication, duplicate and out-of-order events, payment amount and currency checks, and provider success before database confirmation. |
+| 8. Enable live checkout | Enable live payments after staging purchase and recovery checks. | Verify purchase through public display and confirm that checkout can be disabled while existing purchases remain visible. |
+
+Run tests, lint, and type checking at each checkpoint. Run PostgreSQL integration tests for schema and transaction changes. Verify visible changes on the globe in a WebGL 2 browser and on the map with keyboard navigation.
+
+## Open decisions
+
+- Approve the revised ERD before migrations.
+- Confirm launch pricing and currency. The existing review uses $1.00 USD per pixel.
+- Select the payment provider before test-mode integration.
