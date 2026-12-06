@@ -142,7 +142,7 @@ button { font: inherit; color: inherit; }
 .paint-tools .paint-primary, .drawing-review .paint-primary { background: #9fd8fb; border-color: transparent; color: #071725; font-weight: 800; }
 .paint-tools .paint-primary:hover:enabled, .drawing-review .paint-primary:hover { background: #ccecff; }
 .paint-note { margin: 0 0 9px; color: var(--muted); font-size: 12px; line-height: 1.55; }
-.draft-overlap { padding: 6px 9px; border-inline-start: 2px solid var(--cyan); background: #102034; color: var(--text); }
+.draft-overlap { padding: 6px 9px; border-inline-start: 2px solid #f87171; background: #351a21; color: #fca5a5; }
 
 .drawing-review {
   width: min(430px, calc(100% - 28px)); padding: 20px; color: var(--text);
