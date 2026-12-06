@@ -31,6 +31,7 @@ type Props = {
   redo: () => void;
   storageError: boolean;
   onReview: () => void;
+  onExit: () => void;
   canReview: boolean;
   editBlocked: boolean;
   note?: string;
@@ -38,7 +39,7 @@ type Props = {
 
 export default function PaintTools({
   tool, setTool, size, setSize, color, setColor, count, canUndo, undo, canRedo, redo, storageError, onReview,
-  canReview, editBlocked, note
+  canReview, editBlocked, note, onExit
 }: Props) {
   const [usesCommandKey, setUsesCommandKey] = useState(false);
 
@@ -63,8 +64,9 @@ export default function PaintTools({
           <button type="button" disabled={editBlocked} aria-pressed={tool === "eraser"} title="Eraser (E)" aria-keyshortcuts="E" onClick={() => setTool("eraser")}>
             Eraser<kbd aria-hidden="true">E</kbd>
           </button>
-          <button type="button" aria-pressed={tool === "move"} title="Move (H)" aria-keyshortcuts="H" onClick={() => setTool("move")}>
-            Move<kbd aria-hidden="true">H</kbd>
+          <button type="button" className="paint-move" aria-pressed={tool === "move"} title="Move (H or hold Space)"
+            aria-keyshortcuts="H Space" onClick={() => setTool("move")}>
+            Move<kbd aria-hidden="true">Space (Hold)</kbd>
           </button>
         </div>
         <div className="paint-segment" role="group" aria-label="Brush size">
@@ -94,7 +96,10 @@ export default function PaintTools({
           <input type="color" value={color} disabled={editBlocked} aria-label="Custom paint color" title="Custom paint color" onChange={(event) => chooseColor(event.target.value)} />
         </div>
         <span className="paint-count">{count ? `${count.toLocaleString("en-US")} ${count === 1 ? "pixel" : "pixels"}` : tool === "move" ? "Drag to move" : tool === "eraser" ? "Drag to erase" : "Drag to paint"}</span>
-        <button type="button" className="paint-primary" onClick={onReview} disabled={!canReview}>Review drawing</button>
+        <div className="paint-actions">
+          <button type="button" onClick={onExit}>Exit Paint</button>
+          <button type="button" className="paint-primary" onClick={onReview} disabled={!canReview}>Review drawing</button>
+        </div>
       </div>
     </section>
   );

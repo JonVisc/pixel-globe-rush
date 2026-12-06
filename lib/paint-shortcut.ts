@@ -9,6 +9,7 @@ export function paintShortcut(event: Keys) {
     return;
   }
   if (event.shiftKey) return;
+  if (key === " ") return "temporary-move";
   if (key === "b") return "brush";
   if (key === "e") return "eraser";
   if (key === "h") return "move";

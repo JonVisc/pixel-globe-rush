@@ -309,6 +309,7 @@ export default function EqualAreaMap({ selected, onSelect, offset, painted, pain
   }
 
   function navigate(event: KeyboardEvent<HTMLCanvasElement>) {
+    if (event.defaultPrevented) return;
     const moves: Record<string, [number, number] | undefined> = {
       ArrowLeft: [-1, 0], ArrowRight: [1, 0], ArrowUp: [0, -1], ArrowDown: [0, 1],
       Enter: [0, 0], " ": [0, 0]

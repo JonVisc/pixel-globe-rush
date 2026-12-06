@@ -26,6 +26,11 @@ type View = "globe" | "map";
 type Lookup = { id: string; place?: PlaceInfo; error?: boolean };
 const CENTER: [number, number] = [0, 0];
 
+function isEditingField(target: EventTarget | null) {
+  return target instanceof HTMLElement &&
+    (target.isContentEditable || target.closest("input, textarea, select, [role='textbox']") !== null);
+}
+
 export default function Home() {
   const [view, setView] = useState<View>("globe");
   const [selected, setSelected] = useState<PixelCell | null>(null);
@@ -34,16 +39,20 @@ export default function Home() {
   const [resetCount, setResetCount] = useState(0);
   const [paintMode, setPaintMode] = useState(false);
   const [paintTool, setPaintTool] = useState<PaintTool>("brush");
+  const [temporaryMove, setTemporaryMove] = useState(false);
+  const spacePressed = useRef(false);
   const [brushSize, setBrushSize] = useState<BrushSize>(1);
   const [paintColor, setPaintColor] = useState("#ff8b38");
   const [reviewing, setReviewing] = useState(false);
   const draft = usePaintDraft(paintTool === "eraser" ? null : paintColor, brushSize);
   const { database, input, undo, redo } = draft;
   const editBlocked = database.status === "loading" || database.busy || database.drawing?.state === "held";
-  const paintInput = paintMode && paintTool !== "move" && !editBlocked ? draft.input : undefined;
+  const activePaintTool = temporaryMove ? "move" : paintTool;
+  const paintInput = paintMode && activePaintTool !== "move" && !editBlocked ? input : undefined;
   const draftNote = database.drawing?.state === "held" ? "Drawing on hold. Release it in the review to change colors." :
     database.drawing?.state === "confirmed" && !draft.painted.size ? "Drawing confirmed. Your colors are locked." : database.problem || undefined;
   const paintNote = database.mock ? (draftNote ? "Mock mode · " + draftNote : "Mock mode") : draftNote;
+  const paintToggle = useRef<HTMLButtonElement>(null);
   const workspace = useRef<HTMLElement>(null);
   const panel = useRef<HTMLElement>(null);
   const currentOffset = useRef(CENTER);
@@ -57,30 +66,79 @@ export default function Home() {
     setSelected((current) => current?.id === cell.id ? current : cell);
   }, [paintMode, selectedId, view]);
 
+  function changePaintMode(active: boolean) {
+    input.end();
+    setSelected(null);
+    setPaintMode(active);
+  }
+
   const changePaintTool = useCallback((tool: PaintTool) => {
     input.end();
     setPaintTool(tool);
   }, [input]);
 
   useEffect(() => {
-    if (!paintMode || reviewing) return;
-    function handlePaintShortcut(event: KeyboardEvent) {
-      if (event.defaultPrevented) return;
+    function resetTemporaryMove() {
+      if (!spacePressed.current) return;
+      spacePressed.current = false;
+      setTemporaryMove(false);
+    }
+
+    if (!paintMode || reviewing) {
+      resetTemporaryMove();
+      return;
+    }
+
+    function handleSpaceDown(event: KeyboardEvent) {
+      if (event.defaultPrevented || paintShortcut(event) !== "temporary-move" || isEditingField(event.target)) return;
       const target = event.target;
-      if (target instanceof HTMLElement) {
-        if (target.isContentEditable || target.closest("input, textarea, select, [role='textbox']")) return;
-      }
+      if (target instanceof Element && target.closest("button, summary, [role='button']")?.matches(":focus-visible")) return;
+
+      event.preventDefault();
+      if (event.repeat || spacePressed.current) return;
+      input.end();
+      spacePressed.current = true;
+      setTemporaryMove(true);
+    }
+
+    function handleSpaceUp(event: KeyboardEvent) {
+      if (event.key !== " " || !spacePressed.current) return;
+      event.preventDefault();
+      resetTemporaryMove();
+    }
+
+    function handlePaintShortcut(event: KeyboardEvent) {
+      if (event.defaultPrevented || isEditingField(event.target)) return;
       const action = paintShortcut(event);
-      if (!action || (editBlocked && action !== "move")) return;
+      if (!action || action === "temporary-move" || (editBlocked && action !== "move")) return;
 
       event.preventDefault();
       if (action === "undo") undo();
       else if (action === "redo") redo();
       else if (!event.repeat) changePaintTool(action);
     }
+
+    function focusAfterToolClick(event: MouseEvent) {
+      if (event.detail === 0 || !(event.target instanceof Element)) return;
+      if (event.target.closest(".paint-segment button, .paint-swatches button, .map-tools button, .view-switch button")) {
+        workspace.current?.focus({ preventScroll: true });
+      }
+    }
+
+    // Capture Space before the map can use it to select a cell.
+    window.addEventListener("keydown", handleSpaceDown, true);
+    window.addEventListener("keyup", handleSpaceUp, true);
+    window.addEventListener("blur", resetTemporaryMove);
+    window.addEventListener("click", focusAfterToolClick);
     window.addEventListener("keydown", handlePaintShortcut);
-    return () => window.removeEventListener("keydown", handlePaintShortcut);
-  }, [changePaintTool, editBlocked, paintMode, redo, reviewing, undo]);
+    return () => {
+      window.removeEventListener("keydown", handleSpaceDown, true);
+      window.removeEventListener("keyup", handleSpaceUp, true);
+      window.removeEventListener("blur", resetTemporaryMove);
+      window.removeEventListener("click", focusAfterToolClick);
+      window.removeEventListener("keydown", handlePaintShortcut);
+    };
+  }, [changePaintTool, editBlocked, input, paintMode, redo, reviewing, undo]);
 
   function logPointerRelease(event: PointerEvent<HTMLElement>) {
     if (process.env.NODE_ENV === "production") return;
@@ -190,11 +248,11 @@ export default function Home() {
           </Link>
         </h1>
         <div className="topbar-tools">
-          <button type="button" className="paint-toggle" aria-pressed={paintMode} onClick={() => {
-            draft.input.end();
-            setSelected(null);
-            setPaintMode(!paintMode);
-          }}>Paint</button>
+          <button type="button" className="paint-toggle" ref={paintToggle} aria-pressed={paintMode}
+            onClick={(event) => {
+              changePaintMode(!paintMode);
+              if (!paintMode && event.detail > 0) workspace.current?.focus({ preventScroll: true });
+            }}>Paint</button>
           <div className="view-switch" role="group" aria-label="Earth view">
             <button type="button" aria-pressed={view === "globe"} onClick={() => { draft.input.end(); setView("globe"); }}>Globe</button>
             <button type="button" aria-pressed={view === "map"} onClick={() => { draft.input.end(); setView("map"); }}>Equal-area map</button>
@@ -202,16 +260,23 @@ export default function Home() {
         </div>
       </header>
 
-      <section className="workspace" ref={workspace} aria-label="Explore Earth" onPointerUpCapture={logPointerRelease}>
+      <section className="workspace" ref={workspace} tabIndex={-1} aria-label="Explore Earth" onPointerUpCapture={logPointerRelease}>
         {view === "globe" ? (
           <PixelGlobe key={resetCount} onSelect={select} selected={selected} offset={offset} painted={draft.visiblePaint} paintInput={paintInput} />
         ) : <EqualAreaMap onSelect={select} selected={selected} offset={offset} painted={draft.visiblePaint} paintInput={paintInput} />}
 
         {paintMode && (
-          <PaintTools tool={paintTool} setTool={changePaintTool} size={brushSize} setSize={setBrushSize}
-            color={paintColor} setColor={setPaintColor} count={draft.painted.size} canUndo={draft.canUndo}
-            undo={undo} canRedo={draft.canRedo} redo={redo} storageError={draft.storageError} onReview={() => setReviewing(true)}
-            canReview={draft.painted.size > 0 || database.drawing?.state === "confirmed"} editBlocked={editBlocked} note={paintNote} />
+          <>
+            <p className="paint-mode-banner" role="status">You’re in Paint mode</p>
+            <PaintTools tool={activePaintTool} setTool={changePaintTool} size={brushSize} setSize={setBrushSize}
+              color={paintColor} setColor={setPaintColor} count={draft.painted.size} canUndo={draft.canUndo}
+              undo={undo} canRedo={draft.canRedo} redo={redo} storageError={draft.storageError} onReview={() => setReviewing(true)}
+              canReview={draft.painted.size > 0 || database.drawing?.state === "confirmed"} editBlocked={editBlocked} note={paintNote}
+              onExit={() => {
+                changePaintMode(false);
+                paintToggle.current?.focus();
+              }} />
+          </>
         )}
         {reviewing && (
           <DrawingReview painted={draft.painted} drawing={database.drawing} ready={database.status === "ready"}

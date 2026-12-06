@@ -67,3 +67,10 @@ test("tool shortcuts leave modified keys such as browser bookmarks alone", () =>
   assert.equal(keys("e", { shiftKey: true }), undefined);
   assert.equal(keys("h", { ctrlKey: true }), undefined);
 });
+
+test("unmodified Space temporarily activates the Move tool", () => {
+  assert.equal(keys(" "), "temporary-move");
+  assert.equal(keys(" ", { ctrlKey: true }), undefined);
+  assert.equal(keys(" ", { shiftKey: true }), undefined);
+  assert.equal(keys(" ", { isComposing: true }), undefined);
+});

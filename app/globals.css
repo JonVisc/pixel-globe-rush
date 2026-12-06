@@ -88,6 +88,16 @@ button { font: inherit; color: inherit; }
 .paint-tools button:disabled { cursor: default; opacity: .45; }
 .globe-wrap.is-painting canvas, .map-canvas.is-painting { cursor: crosshair !important; }
 
+.paint-mode-banner {
+  position: absolute; z-index: 2; inset: var(--view-inset) var(--view-inset) auto;
+  width: fit-content; margin: 0 auto; padding: 8px 14px; border-radius: 6px;
+  background: #ffda63; color: #231900; box-shadow: 0 4px 14px #01050b66;
+  font-size: 13px; font-weight: 800; text-align: center; pointer-events: none;
+}
+@media (max-width: 640px) {
+  .paint-mode-banner { top: calc(var(--view-inset) + 42px); }
+}
+
 .paint-tools {
   position: absolute; z-index: 3; inset: auto var(--view-inset) var(--view-inset);
   width: max-content; max-width: calc(100% - 2 * var(--view-inset)); margin: 0 auto;
@@ -96,8 +106,10 @@ button { font: inherit; color: inherit; }
 }
 .paint-tool-row { display: flex; align-items: center; justify-content: space-between; gap: 8px; flex-wrap: wrap; }
 .paint-color-row { margin-top: 8px; }
+.paint-actions { display: flex; gap: 5px; margin-inline-start: auto; }
 .paint-segment, .paint-swatches { display: flex; align-items: center; gap: 3px; }
 .paint-segment button:has(kbd) { position: relative; min-inline-size: 42px; padding-block: 5px 14px; }
+.paint-segment button.paint-move { min-inline-size: 76px; }
 .paint-segment kbd {
   position: absolute; inset-inline-end: 4px; inset-block-end: 3px;
   color: var(--muted); font: 9px/1 var(--mono); pointer-events: none;

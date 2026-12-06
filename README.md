@@ -28,7 +28,7 @@ Run `npm test` for the TypeScript tests in `tests/`. They cover the shared grid,
 
 Choose **Paint** on either view, zoom in, then click or drag with the brush. Use **Move** to reposition the view and **Eraser**, **Undo**, or **Redo** to edit the draft. The same draft appears on both views. It is saved to PostgreSQL when configured and backed up in the current browser.
 
-While Paint is active, press **Cmd/Ctrl+Z** to undo, **Cmd/Ctrl+Shift+Z** or **Ctrl+Y** to redo, and **B**, **E**, or **H** for Brush, Eraser, or Move.
+While Paint is active, press **Cmd/Ctrl+Z** to undo, **Cmd/Ctrl+Shift+Z** or **Ctrl+Y** to redo, and **B**, **E**, or **H** for Brush, Eraser, or Move. Hold **Space** while dragging to move the view temporarily, then release to resume your previous tool.
 
 The selected color fills the land portion of each pixel. Water blends the selected color equally with a blue tint. **Review drawing** shows the color counts and a $1.00 USD per-pixel estimate. With PostgreSQL enabled, **Hold drawing** reserves the entire selection for 15 minutes. If any pixel is on hold or already owned, the whole reservation is rejected. Confirmed colors appear in both views and cannot be repainted.
 
