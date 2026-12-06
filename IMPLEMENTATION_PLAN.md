@@ -2,6 +2,8 @@
 
 **Schema status** — The Step 3 ownership and Step 4 pixel content changes are approved. Payment migrations follow their implementation steps.
 
+Step 6 uses a compact encoding of the existing drawing UUID as the share code. The public lookup reads published claims from confirmed drawings using the existing drawing-to-claims relationship.
+
 ## Player experience
 
 1. Visitors see purchased colors on the globe and equal-area map. Selecting a paid pixel opens its statement and website alongside the geographic details.

@@ -232,3 +232,13 @@ export async function listConfirmedPixels(pool: Pool, after: number) {
   const pixels: PixelEntry[] = page.map(({ pixel_index, color }) => [pixel_index, color]);
   return { pixels, next: rows.length > CONFIRMED_PAGE_SIZE ? page[page.length - 1].pixel_index : null };
 }
+
+export async function getSharedPurchase(pool: Pool, id: string): Promise<PixelEntry[]> {
+  const { rows } = await pool.query<{ pixel_index: number; color: string }>(
+    `SELECT claim.pixel_index, claim.color
+     FROM pixel_drawings drawing
+     JOIN pixel_claims claim ON claim.drawing_id = drawing.id
+     WHERE drawing.id = $1 AND drawing.state = 'confirmed' AND claim.expires_at IS NULL
+     ORDER BY claim.pixel_index`, [id]);
+  return rows.map(({ pixel_index, color }) => [pixel_index, color]);
+}

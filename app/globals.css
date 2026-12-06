@@ -67,11 +67,13 @@ button { font: inherit; color: inherit; }
 .pixel-statement { margin: 10px 0; font-size: 14px; line-height: 1.55; white-space: pre-wrap; overflow-wrap: anywhere; }
 .pixel-website { display: block; margin-top: 8px; color: var(--cyan); font-size: 12px; overflow-wrap: anywhere; }
 .pixel-content-actions { display: flex; flex-wrap: wrap; gap: 6px; margin-top: 8px; }
-.pixel-content-actions button { cursor: pointer; padding: 6px 8px; border: 1px solid var(--line); border-radius: 5px; background: #142437; color: var(--text); font-size: 12px; }
+.pixel-content-actions button, .purchase-link button { cursor: pointer; padding: 6px 8px; border: 1px solid var(--line); border-radius: 5px; background: #142437; color: var(--text); font-size: 12px; }
 .pixel-content-actions button:disabled { cursor: default; opacity: .45; }
-.pixel-content-actions button:hover:enabled { background: #233d55; }
+.pixel-content-actions button:hover:enabled, .purchase-link button:hover { background: #233d55; }
 .pixel-content-actions [type="submit"] { background: #9fd8fb; color: #071725; font-weight: 750; }
 .pixel-content-actions [type="submit"]:hover:enabled { background: #ccecff; }
+.purchase-link { display: flex; align-items: center; flex-wrap: wrap; gap: 8px; margin-top: 8px; font-size: 12px; }
+.purchase-link input { width: 100%; padding: 7px; border: 1px solid var(--line); border-radius: 5px; background: #08111e; color: var(--text); }
 .pixel-content-editor label { display: grid; gap: 5px; margin-top: 10px; font-size: 12px; }
 .pixel-content-editor :is(textarea, input) { width: 100%; padding: 7px; border: 1px solid var(--line); border-radius: 5px; background: #08111e; color: var(--text); font: inherit; }
 .pixel-content-editor textarea { resize: vertical; }

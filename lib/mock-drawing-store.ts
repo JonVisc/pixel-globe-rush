@@ -5,6 +5,7 @@ import { DrawingError } from "@/lib/drawing-store";
 import { COLUMNS } from "@/lib/pixel-grid";
 import { PIXEL_PRICE_CENTS } from "@/lib/pixel-paint";
 import type { OwnedPixelSelection, PixelContent } from "@/lib/pixel-content";
+import { purchaseShareCode } from "@/lib/purchase-share";
 
 // A small sample of already-owned cells near the globe's opening viewpoint.
 const SAMPLE_ORIGIN = { column: 1482, row: 387 };
@@ -16,11 +17,12 @@ const SAMPLE_COLORS = [
 
 type Draft = Pick<DraftState, "pixels" | "revision"> & { updatedAt: number };
 type Reservation = { drawing: Drawing; pixels: PixelEntry[] };
-type OwnedPixel = { color: string; owner: string; content: PixelContent | null };
+type OwnedPixel = { color: string; owner: string; content: PixelContent | null; drawingId?: string };
 
 export function createMockDrawingStore(now = Date.now) {
   const drafts = new Map<string, Draft>();
   const reservations = new Map<string, Reservation>();
+  const purchases = new Map<string, number[]>();
   const held = new Map<number, Drawing>();
   const owned = new Map<number, OwnedPixel>();
   const publicIds = new Map<string, string>();
@@ -77,6 +79,9 @@ export function createMockDrawingStore(now = Date.now) {
 
   return {
     getDraft,
+    getSharedPurchase(id: string): PixelEntry[] {
+      return (purchases.get(id) ?? []).map((index) => [index, owned.get(index)!.color]);
+    },
     hasDraftOverlap(owner: string) {
       const draft = drafts.get(owner);
       if (!draft?.pixels.length) return false;
@@ -134,7 +139,8 @@ export function createMockDrawingStore(now = Date.now) {
       if (reservation.drawing.state === "confirmed") return getDraft(owner);
       if (!isHeld(reservation.drawing)) throw new DrawingError(409, "inactive_hold", "This drawing no longer has an active hold.");
       releasePixels(reservation);
-      for (const [index, color] of reservation.pixels) owned.set(index, { color, owner, content: null });
+      for (const [index, color] of reservation.pixels) owned.set(index, { color, owner, content: null, drawingId: id });
+      purchases.set(id, reservation.pixels.map(([index]) => index).sort((a, b) => a - b));
       reservation.drawing.state = "confirmed";
       return writeDraft(owner, [], getDraft(owner).revision);
     },
@@ -161,7 +167,9 @@ export function createMockDrawingStore(now = Date.now) {
       }
       matching.sort((a, b) => a - b);
       other.sort((a, b) => a - b);
-      return { ownerPublicId, content: pixel.content, matching, other, canEdit: viewer === pixel.owner };
+      const canEdit = viewer === pixel.owner;
+      const shareCode = canEdit && pixel.drawingId ? purchaseShareCode(pixel.drawingId) : undefined;
+      return { ownerPublicId, content: pixel.content, matching, other, canEdit, ...(shareCode ? { shareCode } : {}) };
     },
     editOwnedPixelContent(owner: string, indices: number[], content: PixelContent | null) {
       if (!indices.every((index) => owned.get(index)?.owner === owner)) {

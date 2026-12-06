@@ -13,6 +13,7 @@ import type { DraftState, PixelEntry } from "@/lib/drawing";
 import { DrawingError } from "@/lib/drawing-store";
 import { createMockDrawingStore } from "@/lib/mock-drawing-store";
 import { COLUMNS } from "@/lib/pixel-grid";
+import { purchaseShareCode } from "@/lib/purchase-share";
 
 const pixels: PixelEntry[] = [[1, "#ff8b38"], [2, "#63c9f4"]];
 
@@ -278,5 +279,7 @@ test("the pixel-content routes keep public data read-only and reject mixed-owner
     matching: [index],
     other: []
   });
-  assert.deepEqual((await (await read(index, cookie)).json()).selection, { ...selection, canEdit: true });
+  assert.deepEqual((await (await read(index, cookie)).json()).selection, {
+    ...selection, canEdit: true, shareCode: purchaseShareCode(draft.drawing.id)
+  });
 });

@@ -1,4 +1,4 @@
-import { getDraft, hasDraftOverlap, listConfirmedPixels, releaseDrawing, saveDraft } from "@/lib/drawing-store";
+import { getDraft, getSharedPurchase, hasDraftOverlap, listConfirmedPixels, releaseDrawing, saveDraft } from "@/lib/drawing-store";
 import type { PixelEntry } from "@/lib/drawing";
 import { createMockDrawingStore } from "@/lib/mock-drawing-store";
 import { databasePool } from "@/lib/postgres";
@@ -24,6 +24,7 @@ export function drawingBackend() {
   return {
     mock: false,
     getDraft: (owner: string, subject?: string) => getDraft(pool, owner, subject),
+    getSharedPurchase: (id: string) => getSharedPurchase(pool, id),
     hasDraftOverlap: (owner: string, subject?: string) => hasDraftOverlap(pool, owner, subject),
     saveDraft: (owner: string, pixels: PixelEntry[], revision: number, subject?: string) => saveDraft(pool, owner, pixels, revision, subject),
     releaseDrawing: (owner: string, id: string, subject?: string) => releaseDrawing(pool, owner, id, subject),

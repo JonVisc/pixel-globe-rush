@@ -12,6 +12,7 @@ import { CONTENT_GROUP_COLOR, OWNER_GROUP_COLOR } from "@/lib/pixel-content";
 import type { PixelHighlights } from "@/lib/pixel-content";
 import { waterPaintColor } from "@/lib/pixel-paint";
 import type { PaintedPixels, PaintInput } from "@/lib/pixel-paint";
+import type { PurchaseFrame } from "@/lib/purchase-share";
 
 type Props = {
   selected: PixelCell | null;
@@ -20,6 +21,7 @@ type Props = {
   painted: PaintedPixels;
   highlights?: PixelHighlights;
   paintInput?: PaintInput;
+  purchaseFrame?: PurchaseFrame["map"];
 };
 type View = { x: number; y: number; zoom: number };
 const WORLD_VIEW: View = { x: 0.5, y: 0.5, zoom: 1 };
@@ -35,7 +37,7 @@ function clampY(y: number) {
   return Math.max(0, Math.min(1, y));
 }
 
-export default function EqualAreaMap({ selected, onSelect, offset, painted, highlights, paintInput }: Props) {
+export default function EqualAreaMap({ selected, onSelect, offset, painted, highlights, paintInput, purchaseFrame }: Props) {
   const canvas = useRef<HTMLCanvasElement>(null);
   const redraw = useRef<(() => void) | null>(null);
   const [view, setView] = useState(() => selected ? { ...WORLD_VIEW, x: project(selected.lat, selected.lon).x } : WORLD_VIEW);
@@ -46,6 +48,23 @@ export default function EqualAreaMap({ selected, onSelect, offset, painted, high
   const drag = useRef<{ id: number; x: number; y: number; view: View; movement: number } | null>(null);
   const { start: animateCamera, stop: stopCamera } = useCameraTransition();
   const atWorldView = view.zoom === WORLD_VIEW.zoom && view.x === WORLD_VIEW.x && view.y === WORLD_VIEW.y;
+
+  useLayoutEffect(() => {
+    const element = canvas.current;
+    if (!element || !purchaseFrame) return;
+    const { x, y, width, height } = purchaseFrame;
+    function fit(viewportWidth: number, viewportHeight: number) {
+      if (!viewportWidth || !viewportHeight) return;
+      const { worldWidth, worldHeight } = worldSize(viewportWidth, viewportHeight, 1);
+      const zoom = Math.min(0.8 * viewportWidth / (width * worldWidth), 0.8 * viewportHeight / (height * worldHeight));
+      setView({ x, y, zoom: Math.max(1, Math.min(MAX_ZOOM, zoom)) });
+    }
+    const observer = new ResizeObserver(([entry]) => fit(entry.contentRect.width, entry.contentRect.height));
+    observer.observe(element);
+    const bounds = element.getBoundingClientRect();
+    fit(bounds.width, bounds.height);
+    return () => observer.disconnect();
+  }, [purchaseFrame]);
 
   useEffect(() => {
     let active = true;

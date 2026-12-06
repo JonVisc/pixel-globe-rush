@@ -2,11 +2,12 @@ import type { Pool } from "pg";
 import { DrawingError } from "@/lib/drawing-store";
 import type { OwnedPixelSelection, PixelContent } from "@/lib/pixel-content";
 import { transaction } from "@/lib/postgres";
+import { purchaseShareCode } from "@/lib/purchase-share";
 
 export async function getOwnedPixelSelection(pool: Pool, index: number, subject?: string) {
-  const { rows: [selection] } = await pool.query<OwnedPixelSelection>(
+  const { rows: [selection] } = await pool.query<OwnedPixelSelection & { share_id: string | null }>(
     `WITH selected AS (
-       SELECT drawing.owner_id, owner.public_id, owner.auth_subject, claim.content_id,
+       SELECT drawing.id, drawing.owner_id, owner.public_id, owner.auth_subject, claim.content_id,
               content.statement, content.website_url
        FROM pixel_claims claim
        JOIN pixel_drawings drawing ON drawing.id = claim.drawing_id AND drawing.state = 'confirmed'
@@ -16,6 +17,7 @@ export async function getOwnedPixelSelection(pool: Pool, index: number, subject?
      )
      SELECT selected.public_id AS "ownerPublicId",
             COALESCE(selected.auth_subject = $2, false) AS "canEdit",
+            CASE WHEN selected.auth_subject = $2 THEN selected.id END AS share_id,
             CASE WHEN selected.statement IS NOT NULL THEN
               jsonb_build_object('statement', selected.statement, 'websiteUrl', selected.website_url)
             END AS content,
@@ -32,7 +34,9 @@ export async function getOwnedPixelSelection(pool: Pool, index: number, subject?
          WHERE drawing.owner_id = selected.owner_id AND drawing.state = 'confirmed'
        ) pixels
      ) highlighted`, [index, subject ?? null]);
-  return selection ?? null;
+  if (!selection) return null;
+  const { share_id, ...publicSelection } = selection;
+  return share_id ? { ...publicSelection, shareCode: purchaseShareCode(share_id) } : publicSelection;
 }
 
 export async function editOwnedPixelContent(pool: Pool, subject: string, indices: number[], content: PixelContent | null) {

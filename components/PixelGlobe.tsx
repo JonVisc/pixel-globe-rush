@@ -4,15 +4,19 @@ import Globe from "react-globe.gl";
 import type { GlobeMethods, GlobeProps } from "react-globe.gl";
 import { useCallback, useEffect, useLayoutEffect, useRef, useState } from "react";
 import type { PointerEvent } from "react";
+import { BufferAttribute, BufferGeometry, Points, PointsMaterial } from "three";
 import { useCameraTransition } from "@/lib/camera-transition";
 import { createGlobeSurface } from "@/lib/globe-grid";
-import { coordinateToCell, wrapUnit } from "@/lib/pixel-grid";
+import { cellFromIndex, coordinateToCell, COLUMNS, wrapUnit } from "@/lib/pixel-grid";
 import type { PixelCell } from "@/lib/pixel-grid";
 import { isPixelDrag, pointerTravel } from "@/lib/pixel-gesture";
 import { logPixelInteraction } from "@/lib/pixel-logging";
 import { loadLand } from "@/lib/land";
+import { CONTENT_GROUP_COLOR } from "@/lib/pixel-content";
 import type { PixelHighlights } from "@/lib/pixel-content";
 import type { PaintedPixels, PaintInput } from "@/lib/pixel-paint";
+import { purchaseGlobeAltitude } from "@/lib/purchase-share";
+import type { PurchaseFrame } from "@/lib/purchase-share";
 
 type Props = {
   onSelect: (cell: PixelCell) => void;
@@ -21,14 +25,16 @@ type Props = {
   painted: PaintedPixels;
   highlights?: PixelHighlights;
   paintInput?: PaintInput;
+  purchase?: { indices: number[]; frame: PurchaseFrame };
 };
 const HOME_VIEW = { lat: 18, lng: -25 };
 
-export default function PixelGlobe({ onSelect, selected, offset, painted, highlights, paintInput }: Props) {
+export default function PixelGlobe({ onSelect, selected, offset, painted, highlights, paintInput, purchase }: Props) {
   const globeRef = useRef<GlobeMethods | undefined>(undefined);
   const container = useRef<HTMLDivElement>(null);
   const paintPointer = useRef<number | null>(null);
   const lastOverviewAltitude = useRef<number | undefined>(undefined);
+  const framedPurchase = useRef<PurchaseFrame | undefined>(undefined);
   const pointer = useRef<{ id: number; x: number; y: number; movement: number } | null>(null);
   const { start: animateCamera, stop: stopCamera } = useCameraTransition();
   const [dimensions, setDimensions] = useState({ width: 0, height: 0 });
@@ -44,6 +50,7 @@ export default function PixelGlobe({ onSelect, selected, offset, painted, highli
   const aspect = dimensions.width / Math.max(1, dimensions.height);
   // Fit the default 50° perspective camera to the narrower viewport dimension.
   const overviewAltitude = Math.hypot(1, 1 / (Math.min(0.86, 0.9 * Math.max(aspect, 0.01)) * Math.tan(25 * Math.PI / 180))) - 1;
+  const showPurchaseMarkers = !!purchase && highlights?.matching === purchase.indices && purchase.frame.globe.angle > 0.03;
 
   const centerGlobe = useCallback((lat: number, lng: number) => {
     const globe = globeRef.current;
@@ -112,7 +119,12 @@ export default function PixelGlobe({ onSelect, selected, offset, painted, highli
     if (!ready || !globe || !surface) return;
     const previousOverview = lastOverviewAltitude.current;
     const currentView = globe.pointOfView();
-    if (previousOverview === undefined) {
+    const openingPurchase = purchase && framedPurchase.current !== purchase.frame;
+    if (openingPurchase) {
+      const { lat, lng } = purchase.frame.globe;
+      globe.pointOfView({ lat, lng, altitude: purchaseGlobeAltitude(purchase.frame.globe, aspect, overviewAltitude) }, 0);
+      framedPurchase.current = purchase.frame;
+    } else if (previousOverview === undefined) {
       globe.pointOfView({ ...HOME_VIEW, altitude: overviewAltitude }, 0);
     } else if (overviewAltitude !== previousOverview && Math.abs(currentView.altitude - previousOverview) < 0.01) {
       globe.pointOfView({ ...currentView, altitude: overviewAltitude }, 0);
@@ -123,12 +135,35 @@ export default function PixelGlobe({ onSelect, selected, offset, painted, highli
       const { x, y, z } = globe.getCoords(selectedLat, selectedLon);
       const radius = globe.getGlobeRadius();
       surface.select(selectedCol, selectedRow, { x: x / radius, y: y / radius, z: z / radius });
-      centerGlobe(selectedLat, selectedLon);
+      if (!openingPurchase) centerGlobe(selectedLat, selectedLon);
     } else {
       stopCamera();
       surface.select(-1, -1, { x: 0, y: 0, z: 0 });
     }
-  }, [centerGlobe, ready, selectedLat, selectedLon, selectedCol, selectedRow, stopCamera, surface, overviewAltitude]);
+  }, [aspect, centerGlobe, purchase, ready, selectedLat, selectedLon, selectedCol, selectedRow, stopCamera, surface, overviewAltitude]);
+
+  useLayoutEffect(() => {
+    const globe = globeRef.current;
+    if (!globe || !ready || !purchase || !showPurchaseMarkers) return;
+    // Keep subpixel selections visible from far away using one depth-tested point cloud.
+    const positions = new Float32Array(purchase.indices.length * 3);
+    purchase.indices.forEach((index, position) => {
+      const { lat, lon } = cellFromIndex(index % COLUMNS, Math.floor(index / COLUMNS));
+      const { x, y, z } = globe.getCoords(lat, lon, 0.0003);
+      positions.set([x, y, z], position * 3);
+    });
+    const geometry = new BufferGeometry();
+    geometry.setAttribute("position", new BufferAttribute(positions, 3));
+    const material = new PointsMaterial({ color: CONTENT_GROUP_COLOR, size: 3, sizeAttenuation: false });
+    const markers = new Points(geometry, material);
+    const scene = globe.scene();
+    scene.add(markers);
+    return () => {
+      scene.remove(markers);
+      geometry.dispose();
+      material.dispose();
+    };
+  }, [purchase, ready, showPurchaseMarkers]);
 
   useEffect(() => {
     if (ready && globeRef.current) updateView(globeRef.current.pointOfView());

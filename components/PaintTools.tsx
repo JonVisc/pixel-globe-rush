@@ -1,6 +1,8 @@
 "use client";
 
 import { useEffect, useRef, useState } from "react";
+import CopyPurchaseLink from "@/components/CopyPurchaseLink";
+import { purchaseShareCode } from "@/lib/purchase-share";
 import { formatDollarAmount, formatPixelPrice } from "@/lib/pixel-paint";
 import type { Drawing } from "@/lib/drawing";
 import type { BrushSize, PaintedPixels } from "@/lib/pixel-paint";
@@ -174,6 +176,7 @@ export function DrawingReview({ mock, confirmMock, painted, drawing, ready, busy
       {problem && <p className="paint-note" role="alert">{problem}</p>}
       {hasOverlap && <DraftOverlapNotice />}
       {confirmed && <p className="paint-note">{mock ? "The colors are locked for this mock session." : "Payment was confirmed and the colors are permanently locked."}</p>}
+      {confirmed && <CopyPurchaseLink key={drawing.id} code={purchaseShareCode(drawing.id)} />}
       {!mock && !confirmed && <p className="paint-note">Online checkout is still in development.</p>}
       {held && <p className="paint-note">{mock
         ? (seconds > 0 ? "Confirm a mock payment to simulate the purchase." : "Mock checkout expired. Checking availability.")

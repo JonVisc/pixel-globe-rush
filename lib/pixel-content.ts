@@ -12,6 +12,7 @@ export type OwnedPixelSelection = PixelHighlights & {
   ownerPublicId: string;
   content: PixelContent | null;
   canEdit: boolean;
+  shareCode?: string;
 };
 
 export function isPixelIndex(value: unknown): value is number {
