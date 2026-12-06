@@ -1,6 +1,8 @@
 import type { NextRequest } from "next/server";
 import { databaseDisabled, draftInput, draftOwner, drawingBody, drawingFailure, drawingReply, validDrawingId } from "@/lib/drawing-http";
 import { drawingBackend, mockDrawingBackend } from "@/lib/drawing-backend";
+import { DrawingError } from "@/lib/drawing-store";
+import { loadServerPaintEligibility } from "@/lib/server-paint-eligibility";
 
 export const runtime = "nodejs";
 
@@ -10,6 +12,11 @@ export async function POST(request: NextRequest) {
   const owner = draftOwner(request, backend.mock);
   try {
     const { pixels, revision } = await draftInput(request);
+    const eligible = await loadServerPaintEligibility();
+    const ineligible = pixels.filter(([index]) => !eligible[index]).map(([index]) => index);
+    if (ineligible.length) {
+      throw new DrawingError(409, "ineligible_pixels", "Remove open-water pixels from your draft before continuing.", ineligible);
+    }
     return drawingReply(await backend.holdDrawing(owner, pixels, revision), owner, 200, backend.mock);
   } catch (error) {
     return drawingFailure(error);

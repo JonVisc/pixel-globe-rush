@@ -44,13 +44,14 @@ export default function Home() {
   const [brushSize, setBrushSize] = useState<BrushSize>(1);
   const [paintColor, setPaintColor] = useState("#ff8b38");
   const [reviewing, setReviewing] = useState(false);
-  const draft = usePaintDraft(paintTool === "eraser" ? null : paintColor, brushSize);
+  const draft = usePaintDraft(paintTool === "eraser" ? null : paintColor, brushSize, paintMode);
   const { database, input, undo, redo } = draft;
   const editBlocked = database.status === "loading" || database.busy || database.drawing?.state === "held";
   const activePaintTool = temporaryMove ? "move" : paintTool;
-  const paintInput = paintMode && activePaintTool !== "move" && !editBlocked ? input : undefined;
+  const paintInput = paintMode && !editBlocked &&
+    (activePaintTool === "eraser" || (activePaintTool === "brush" && draft.brushReady)) ? input : undefined;
   const draftNote = database.drawing?.state === "held" ? "Drawing on hold. Release it in the review to change colors." :
-    database.drawing?.state === "confirmed" && !draft.painted.size ? "Drawing confirmed. Your colors are locked." : database.problem || undefined;
+    database.drawing?.state === "confirmed" && !draft.painted.size ? "Drawing confirmed. Your colors are locked." : database.problem || draft.eligibilityNote;
   const paintNote = database.mock ? (draftNote ? "Mock mode · " + draftNote : "Mock mode") : draftNote;
   const paintToggle = useRef<HTMLButtonElement>(null);
   const workspace = useRef<HTMLElement>(null);

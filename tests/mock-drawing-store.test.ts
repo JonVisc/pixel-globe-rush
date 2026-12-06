@@ -10,6 +10,7 @@ import { HOLD_MINUTES } from "@/lib/drawing";
 import type { DraftState, PixelEntry } from "@/lib/drawing";
 import { DrawingError } from "@/lib/drawing-store";
 import { createMockDrawingStore } from "@/lib/mock-drawing-store";
+import { COLUMNS } from "@/lib/pixel-grid";
 
 const pixels: PixelEntry[] = [[1, "#ff8b38"], [2, "#63c9f4"]];
 
@@ -95,16 +96,19 @@ test("the mock painting routes persist edits and publish only confirmed pixels",
   const owner = firstSession.cookies.get("pixel_earth_mock_owner");
   assert(owner?.httpOnly);
   const headers = { cookie: `${owner.name}=${owner.value}`, "content-type": "application/json" };
+  const paris = 134 * COLUMNS + 1658;
+  const inland: PixelEntry[] = [[paris, "#ff8b38"], [paris + 1, "#63c9f4"]];
 
   const firstSave = await saveDraft(new NextRequest(draftUrl, {
-    method: "PUT", headers, body: JSON.stringify({ pixels: [...pixels].reverse(), revision: 0 })
+    method: "PUT", headers, body: JSON.stringify({ pixels: [...inland].reverse(), revision: 0 })
   }));
   assert.equal(firstSave.status, 200);
   const saved: DraftState = await firstSave.json();
   assert.equal(saved.revision, 1);
-  assert.deepEqual(saved.pixels, pixels);
+  assert.deepEqual(saved.pixels, inland);
 
-  const editedPixels: PixelEntry[] = [[1, "#ab8cff"], [3, "#63c9f4"]];
+  const coastal = 388 * COLUMNS + 1478;
+  const editedPixels: PixelEntry[] = [[paris, "#ab8cff"], [coastal, "#63c9f4"]];
   const edit = await saveDraft(new NextRequest(draftUrl, {
     method: "PUT", headers, body: JSON.stringify({ pixels: editedPixels, revision: saved.revision })
   }));
@@ -125,6 +129,18 @@ test("the mock painting routes persist edits and publish only confirmed pixels",
   const otherSession = await readDraft(new NextRequest(draftUrl));
   assert.deepEqual((await otherSession.json()).pixels, []);
 
+  const openOcean: PixelEntry = [522 * COLUMNS + 273, "#ff8b38"];
+  const rejected = await POST(new NextRequest(holdUrl, {
+    method: "POST", headers, body: JSON.stringify({ pixels: [...edited.pixels, openOcean], revision: edited.revision })
+  }));
+  assert.equal(rejected.status, 409);
+  assert.deepEqual(await rejected.json(), {
+    code: "ineligible_pixels",
+    conflicts: [openOcean[0]],
+    error: "Remove open-water pixels from your draft before continuing."
+  });
+  assert.deepEqual(await (await readDraft(new NextRequest(draftUrl, { headers }))).json(), edited);
+
   const reservation = await POST(new NextRequest(holdUrl, {
     method: "POST", headers, body: JSON.stringify({ pixels: edited.pixels, revision: edited.revision })
   }));
@@ -142,9 +158,9 @@ test("the mock painting routes persist edits and publish only confirmed pixels",
   const confirmed: DraftState = await confirmation.json();
   assert.equal(confirmed.drawing?.state, "confirmed");
   assert.deepEqual(confirmed.pixels, []);
-  assert.deepEqual((await (await readPublicPixels(publicRequest)).json()).pixels, [
-    ...editedPixels, ...initialPublic.pixels
-  ]);
+  const publicPixels: PixelEntry[] = [...initialPublic.pixels, ...editedPixels];
+  publicPixels.sort(([a], [b]) => a - b);
+  assert.deepEqual((await (await readPublicPixels(publicRequest)).json()).pixels, publicPixels);
 });
 
 test("the mock confirmation endpoint stays disabled in production even with the mock flag", async (t) => {

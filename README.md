@@ -26,7 +26,7 @@ Run `npm test` for the TypeScript tests in `tests/`. They cover the shared grid,
 
 ## Paint pixels
 
-Choose **Paint** on either view, zoom in, then click or drag with the brush. Use **Move** to reposition the view and **Eraser**, **Undo**, or **Redo** to edit the draft. The same draft appears on both views. It is saved to PostgreSQL when configured and backed up in the current browser.
+Choose **Paint** on either view, zoom in, then click or drag with the brush. A pixel is eligible when land touches it or any of its eight immediate neighbors, including diagonals. Use **Move** to reposition the view and **Eraser**, **Undo**, or **Redo** to edit the draft. The same draft appears on both views. It is saved to PostgreSQL when configured and backed up in the current browser.
 
 While Paint is active, press **Cmd/Ctrl+Z** to undo, **Cmd/Ctrl+Shift+Z** or **Ctrl+Y** to redo, and **B**, **E**, or **H** for Brush, Eraser, or Move. Hold **Space** while dragging to move the view temporarily, then release to resume your previous tool.
 
@@ -42,7 +42,7 @@ An HTTP-only browser cookie identifies each anonymous draft. Holds expire automa
 
 ### Mock drawing data
 
-Run `PIXEL_DRAWING_MOCK=1 npm run dev` to test painting, drafts, holds, conflicts, and confirmation without connecting to PostgreSQL. The mock seeds a 3×3 color grid near cell `1416:360`. Colored cells in that sample are already owned and uncolored cells are available. Open **Review drawing**, hold the selection, then choose **Confirm mock payment**.
+Run `PIXEL_DRAWING_MOCK=1 npm run dev` to test painting, drafts, holds, conflicts, and confirmation without connecting to PostgreSQL. The mock seeds a 3×3 color grid on the Senegal coast near cell `1482:387`. Colored cells in that sample are already owned and uncolored cells are available. Open **Review drawing**, hold the selection, then choose **Confirm mock payment**.
 
 Mock ownership and holds reset when the dev server restarts. Mock drafts use separate browser storage and a separate session cookie. Production always uses PostgreSQL when configured.
 

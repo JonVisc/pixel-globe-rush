@@ -6,7 +6,7 @@ import { COLUMNS } from "@/lib/pixel-grid";
 import { PIXEL_PRICE_CENTS } from "@/lib/pixel-paint";
 
 // A small sample of already-owned cells near the globe's opening viewpoint.
-const SAMPLE_ORIGIN = { column: 1416, row: 360 };
+const SAMPLE_ORIGIN = { column: 1482, row: 387 };
 const SAMPLE_COLORS = [
   [null, "#f9da65", "#f9da65"],
   ["#63c9f4", "#63c9f4", null],

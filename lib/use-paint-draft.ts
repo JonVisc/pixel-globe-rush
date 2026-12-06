@@ -1,4 +1,6 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
+import { loadLand } from "@/lib/land";
+import { createPaintEligibility } from "@/lib/paint-eligibility";
 import type { PixelCell } from "@/lib/pixel-grid";
 import { createPaintHistory } from "@/lib/paint-history";
 import type { PaintChanges } from "@/lib/paint-history";
@@ -11,8 +13,9 @@ import { useDrawingDatabase } from "@/lib/use-drawing-database";
 const STORAGE_KEY = "pixel-earth:paint-draft:v1";
 const MOCK_STORAGE_KEY = "pixel-earth:mock-paint-draft:v1";
 type Stroke = { last: PixelCell | null; changes: PaintChanges; color: string | null; size: BrushSize };
+let eligibilityRequest: Promise<Uint8Array> | undefined;
 
-export function usePaintDraft(color: string | null, size: BrushSize) {
+export function usePaintDraft(color: string | null, size: BrushSize, paintMode: boolean) {
   const storageKey = useRef(STORAGE_KEY);
   const current = useRef(new Map<number, string>());
   const active = useRef<Stroke | null>(null);
@@ -21,6 +24,23 @@ export function usePaintDraft(color: string | null, size: BrushSize) {
   const [painted, setPainted] = useState<PaintedPixels>(current.current);
   const [availability, setAvailability] = useState(history.available);
   const [storageError, setStorageError] = useState(false);
+  const [eligible, setEligible] = useState<Uint8Array | null>();
+  const [skippedWater, setSkippedWater] = useState(false);
+
+  useEffect(() => {
+    if (!paintMode) return;
+    let active = true;
+    eligibilityRequest ??= loadLand().then(createPaintEligibility).catch((error) => {
+      eligibilityRequest = undefined;
+      throw error;
+    });
+    eligibilityRequest.then((mask) => {
+      if (active) setEligible(mask);
+    }).catch(() => {
+      if (active) setEligible(null);
+    });
+    return () => { active = false; };
+  }, [paintMode]);
 
   useEffect(() => {
     try {
@@ -83,8 +103,13 @@ export function usePaintDraft(color: string | null, size: BrushSize) {
       const stroke = active.current;
       if (!stroke) return;
       if (cell) {
+        let skipped = false;
         for (const index of paintStroke(stroke.last ?? cell, cell, stroke.size)) {
           if (locked.has(index)) continue;
+          if (stroke.color !== null && !eligible?.[index]) {
+            skipped = true;
+            continue;
+          }
           const previous = current.current.get(index);
           if (previous === undefined && stroke.color !== null && current.current.size >= MAX_DRAWING_PIXELS) continue;
           if (previous === (stroke.color ?? undefined)) continue;
@@ -93,6 +118,7 @@ export function usePaintDraft(color: string | null, size: BrushSize) {
           else current.current.set(index, stroke.color);
           publish();
         }
+        if (skipped) setSkippedWater(true);
       }
       stroke.last = cell;
     }
@@ -109,13 +135,14 @@ export function usePaintDraft(color: string | null, size: BrushSize) {
     return {
       begin(cell) {
         end();
+        setSkippedWater(false);
         active.current = { last: null, changes: new Map(), color, size };
         move(cell);
       },
       move,
       end
     };
-  }, [color, history, locked, publish, save, size]);
+  }, [color, eligible, history, locked, publish, save, size]);
 
   const moveInHistory = useCallback((direction: "undo" | "redo") => {
     input.end();
@@ -145,5 +172,12 @@ export function usePaintDraft(color: string | null, size: BrushSize) {
 
   const visiblePaint = useMemo(() => locked.size ? new Map([...painted, ...locked]) : painted, [locked, painted]);
 
-  return { painted, visiblePaint, input, ...availability, undo, redo, storageError, database, placeHold, releaseHold, confirmMock };
+  const eligibilityNote = eligible === null ? "Paint eligibility could not load. Reopen Paint to retry." :
+    !eligible ? "Loading paint eligibility…" :
+    skippedWater && color !== null ? "Paint is available on land and its immediate neighbors." : undefined;
+
+  return {
+    painted, visiblePaint, input, ...availability, undo, redo, storageError, database, placeHold, releaseHold, confirmMock,
+    brushReady: Boolean(eligible), eligibilityNote
+  };
 }

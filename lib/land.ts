@@ -1,6 +1,6 @@
 type Position = [lon: number, lat: number];
 type Polygon = Position[][];
-type Land = {
+export type Land = {
   features: {
     geometry:
       | { type: "Polygon"; coordinates: Polygon }
@@ -41,7 +41,7 @@ function tracePolygon(path: CanvasPath, polygon: Polygon, width: number, height:
   }
 }
 
-function polygons(land: Land) {
+export function polygons(land: Land) {
   return land.features.flatMap(({ geometry }) => geometry.type === "Polygon" ? [geometry.coordinates] : geometry.coordinates);
 }
 
