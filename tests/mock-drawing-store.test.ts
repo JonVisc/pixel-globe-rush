@@ -4,10 +4,11 @@ import type { TestContext } from "node:test";
 import { NextRequest } from "next/server";
 import { GET as readDraft, PUT as saveDraft } from "@/app/api/drawing/route";
 import { PATCH, POST } from "@/app/api/drawing/hold/route";
+import { GET as readOverlap } from "@/app/api/drawing/overlap/route";
 import { GET as readPublicPixels } from "@/app/api/pixels/route";
 import { GET as readContent, PUT as writeContent } from "@/app/api/pixels/content/route";
 import { mockDrawingEnabled } from "@/lib/drawing-backend";
-import { HOLD_MINUTES } from "@/lib/drawing";
+import { DRAFT_ACTIVITY_MINUTES, HOLD_MINUTES } from "@/lib/drawing";
 import type { DraftState, PixelEntry } from "@/lib/drawing";
 import { DrawingError } from "@/lib/drawing-store";
 import { createMockDrawingStore } from "@/lib/mock-drawing-store";
@@ -69,6 +70,22 @@ test("mock holds can be released or expire without disturbing a newer owner's ho
   assert.throws(() => store.holdDrawing("third", pixels, 0), hasCode("unavailable_pixels"));
   store.releaseDrawing("second", second.drawing.id);
   assert.equal(store.holdDrawing("third", pixels, 0).drawing?.state, "held");
+});
+
+test("mock draft overlap expires with inactivity and compares pixel IDs regardless of color", () => {
+  let now = 1000;
+  const store = createMockDrawingStore(() => now);
+  store.saveDraft("first", pixels, 0);
+  assert.equal(store.hasDraftOverlap("first"), false);
+  store.saveDraft("second", [[1, "#abcdef"]], 0);
+  assert.equal(store.hasDraftOverlap("first"), true);
+  assert.equal(store.hasDraftOverlap("second"), true);
+  now += DRAFT_ACTIVITY_MINUTES * 60_000 + 1;
+  assert.equal(store.hasDraftOverlap("first"), false);
+  store.saveDraft("second", [[2, "#abcdef"]], 1);
+  assert.equal(store.hasDraftOverlap("first"), true);
+  store.saveDraft("second", [], 2);
+  assert.equal(store.hasDraftOverlap("first"), false);
 });
 
 function setMockEnvironment(t: TestContext, mode: "development" | "production") {
@@ -177,6 +194,36 @@ test("the mock checkout stays disabled in production even with the mock flag", a
     method: "PATCH", body: JSON.stringify({ id: "00000000-0000-0000-0000-000000000000" })
   }));
   assert.equal(response.status, 404);
+});
+
+test("the draft overlap route returns only a boolean scoped to the visitor's saved draft", async (t) => {
+  setMockEnvironment(t, "development");
+  const draftUrl = "http://localhost/api/drawing";
+  const sharedIndex = 134 * COLUMNS + 1667;
+  const overlapUrl = `http://localhost/api/drawing/overlap?index=${sharedIndex}`;
+  async function newSession() {
+    const cookie = (await readDraft(new NextRequest(draftUrl))).cookies.get("pixel_globe_rush_mock_owner");
+    assert(cookie);
+    return { cookie: `${cookie.name}=${cookie.value}`, "content-type": "application/json" };
+  }
+  const first = await newSession();
+  const second = await newSession();
+  const empty = await newSession();
+  for (const [headers, color] of [[first, "#ff8b38"], [second, "#63c9f4"]] as const) {
+    const saved = await saveDraft(new NextRequest(draftUrl, {
+      method: "PUT", headers, body: JSON.stringify({ pixels: [[sharedIndex, color]], revision: 0 })
+    }));
+    assert.equal(saved.status, 200);
+  }
+
+  const overlapping = await readOverlap(new NextRequest(overlapUrl, { headers: first }));
+  assert.equal(overlapping.status, 200);
+  assert.equal(overlapping.headers.get("cache-control"), "no-store");
+  assert.deepEqual(await overlapping.json(), { overlap: true });
+  assert.deepEqual(await (await readOverlap(new NextRequest(overlapUrl, { headers: empty }))).json(), { overlap: false });
+  const anonymous = await readOverlap(new NextRequest(overlapUrl));
+  assert.equal(anonymous.headers.has("set-cookie"), false);
+  assert.deepEqual(await anonymous.json(), { overlap: false });
 });
 
 test("the pixel-content routes keep public data read-only and reject mixed-owner edits in full", async (t) => {

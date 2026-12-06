@@ -30,6 +30,8 @@ Run `npx playwright install chromium` once, then `npm run test:browser` for the 
 
 Choose **Paint** on either view, zoom in, then click or drag with the brush. A pixel is eligible when land touches it or any of its eight immediate neighbors, including diagonals. Use **Move** to reposition the view and **Eraser**, **Undo**, or **Redo** to edit the draft. The same draft appears on both views. It is saved to PostgreSQL when configured and backed up in the current browser.
 
+While painting or reviewing a saved draft, you’ll see a private notice if another buyer saved an overlapping draft in the last 30 minutes. You can keep painting and reviewing your selection.
+
 While Paint is active, press **Cmd/Ctrl+Z** to undo, **Cmd/Ctrl+Shift+Z** or **Ctrl+Y** to redo, and **B**, **E**, or **H** for Brush, Eraser, or Move. Hold **Space** while dragging to move the view temporarily, then release to resume your previous tool.
 
 The selected color fills the land portion of each pixel. Water blends the selected color equally with a blue tint. **Review drawing** shows the color counts and a $1.00 USD per-pixel estimate. Online checkout is still in development. Confirmed colors appear in both views and cannot be repainted.

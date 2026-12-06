@@ -35,12 +35,17 @@ type Props = {
   onExit: () => void;
   canReview: boolean;
   editBlocked: boolean;
+  hasOverlap: boolean;
   note?: string;
 };
 
+function DraftOverlapNotice() {
+  return <p className="paint-note draft-overlap" role="status">Someone else is drafting in this area.</p>;
+}
+
 export default function PaintTools({
   tool, setTool, size, setSize, color, setColor, count, canUndo, undo, canRedo, redo, storageError, onReview,
-  canReview, editBlocked, note, onExit
+  canReview, editBlocked, hasOverlap, note, onExit
 }: Props) {
   const [usesCommandKey, setUsesCommandKey] = useState(false);
 
@@ -57,6 +62,7 @@ export default function PaintTools({
     <section className="paint-tools" aria-label="Paint tools">
       {storageError && <p className="paint-note" role="status">Browser storage is unavailable. Keep this tab open to preserve your draft.</p>}
       {note && <p className="paint-note" role="status">{note}</p>}
+      {hasOverlap && <DraftOverlapNotice />}
       <div className="paint-tool-row">
         <div className="paint-segment" role="group" aria-label="Tool">
           <button type="button" disabled={editBlocked} aria-pressed={tool === "brush"} title="Brush (B)" aria-keyshortcuts="B" onClick={() => setTool("brush")}>
@@ -114,13 +120,14 @@ type ReviewProps = {
   drawing: Drawing | null;
   ready: boolean;
   busy: boolean;
+  hasOverlap: boolean;
   problem: string;
   startMockCheckout: () => void;
   release: () => void;
   close: () => void;
 };
 
-export function DrawingReview({ mock, confirmMock, painted, drawing, ready, busy, problem, startMockCheckout, release, close, prepareSignIn }: ReviewProps) {
+export function DrawingReview({ mock, confirmMock, painted, drawing, ready, busy, hasOverlap, problem, startMockCheckout, release, close, prepareSignIn }: ReviewProps) {
   const dialog = useRef<HTMLDialogElement>(null);
   const [now, setNow] = useState(Date.now);
   const held = drawing?.state === "held";
@@ -165,6 +172,7 @@ export function DrawingReview({ mock, confirmMock, painted, drawing, ready, busy
       </div>
       {mock && <p className="paint-note">Mock mode. No payment will be charged.</p>}
       {problem && <p className="paint-note" role="alert">{problem}</p>}
+      {hasOverlap && <DraftOverlapNotice />}
       {confirmed && <p className="paint-note">{mock ? "The colors are locked for this mock session." : "Payment was confirmed and the colors are permanently locked."}</p>}
       {!mock && !confirmed && <p className="paint-note">Online checkout is still in development.</p>}
       {held && <p className="paint-note">{mock

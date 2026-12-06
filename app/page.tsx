@@ -52,7 +52,9 @@ export default function Home() {
   const [ownedLookup, setOwnedLookup] = useState<{ index: number; selection: OwnedPixelSelection | null; failed?: true } | null>(null);
   const [contentRevision, setContentRevision] = useState(0);
   const [contentEdit, setContentEdit] = useState<{ anchor: number; indices: number[] } | null>(null);
-  const draft = usePaintDraft(paintTool === "eraser" ? null : paintColor, brushSize, paintMode || (view === "globe" && selected !== null));
+  const draft = usePaintDraft(paintTool === "eraser" ? null : paintColor, brushSize, {
+    paintMode, previewEligibility: view === "globe" && selected !== null
+  });
   const { database, input, undo, redo } = draft;
   const editBlocked = database.status === "loading" || database.busy || database.drawing?.state === "held";
   const activePaintTool = temporaryMove ? "move" : paintTool;
@@ -344,6 +346,7 @@ export default function Home() {
               color={paintColor} setColor={setPaintColor} count={draft.painted.size} canUndo={draft.canUndo}
               undo={undo} canRedo={draft.canRedo} redo={redo} storageError={draft.storageError} onReview={() => setReviewing(true)}
               canReview={draft.painted.size > 0 || database.drawing?.state === "confirmed"} editBlocked={editBlocked} note={paintNote}
+              hasOverlap={database.hasOverlap && !reviewing}
               onExit={() => {
                 changePaintMode(false);
                 paintToggle.current?.focus();
@@ -354,6 +357,7 @@ export default function Home() {
           <DrawingReview painted={draft.painted} drawing={database.drawing} ready={database.status === "ready"}
             prepareSignIn={database.requireSignIn ? draft.prepareSignIn : undefined}
             busy={database.busy} problem={database.problem} startMockCheckout={draft.startMockCheckout} release={draft.releaseHold}
+            hasOverlap={database.hasOverlap}
             mock={database.mock} confirmMock={draft.confirmMock}
             close={() => setReviewing(false)} />
         )}

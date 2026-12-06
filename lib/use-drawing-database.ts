@@ -20,7 +20,8 @@ export function useDrawingDatabase(
   restore: (pixels: PixelEntry[]) => void,
   localPixels: () => PixelEntry[],
   loadMockDraft: () => void,
-  selectAccountStorage: (publicId: string, linked: boolean) => void
+  selectAccountStorage: (publicId: string, linked: boolean) => void,
+  watchOverlap: boolean
 ) {
   const [status, setStatus] = useState<DatabaseStatus>("loading");
   const [mock, setMock] = useState(false);
@@ -29,6 +30,8 @@ export function useDrawingDatabase(
   const [drawing, setDrawing] = useState<Drawing | null>(null);
   const [locked, setLocked] = useState<PaintedPixels>(() => new Map());
   const [ownershipLoaded, setOwnershipLoaded] = useState(false);
+  const [draftRevision, setDraftRevision] = useState(0);
+  const [overlap, setOverlap] = useState(false);
   const [busy, setBusy] = useState(false);
   const [problem, setProblem] = useState("");
   const ready = useRef(false);
@@ -41,6 +44,7 @@ export function useDrawingDatabase(
 
   const accept = useCallback((draft: DraftState) => {
     revision.current = draft.revision;
+    setDraftRevision(draft.revision);
     setDrawing(draft.drawing);
   }, []);
 
@@ -145,6 +149,35 @@ export function useDrawingDatabase(
   }, [refreshLocked, status]);
 
   useEffect(() => {
+    if (!watchOverlap || status !== "ready" || !draftRevision) {
+      setOverlap(false);
+      return;
+    }
+    const controller = new AbortController();
+    let checking = false;
+    async function check() {
+      if (checking) return;
+      checking = true;
+      try {
+        const result = await request<{ overlap: boolean }>("/api/drawing/overlap", "GET", undefined, controller.signal);
+        if (!controller.signal.aborted) setOverlap(result.overlap);
+      } catch {
+        if (!controller.signal.aborted) setOverlap(false);
+      } finally {
+        checking = false;
+      }
+    }
+    void check();
+    const timer = window.setInterval(check, 15_000);
+    window.addEventListener("focus", check);
+    return () => {
+      controller.abort();
+      window.clearInterval(timer);
+      window.removeEventListener("focus", check);
+    };
+  }, [draftRevision, status, watchOverlap]);
+
+  useEffect(() => {
     if (drawing?.state !== "held" || busy) return;
     const controller = new AbortController();
     const tick = async () => {
@@ -193,5 +226,8 @@ export function useDrawingDatabase(
     });
   }, [accept, localPixels, refreshLocked, restore]);
 
-  return { status, mock, requireSignIn, signedIn, drawing, locked, ownershipLoaded, busy, problem, save, flush, changeHold };
+  return {
+    status, mock, requireSignIn, signedIn, drawing, locked, ownershipLoaded, busy, problem, save, flush, changeHold,
+    hasOverlap: watchOverlap && overlap
+  };
 }

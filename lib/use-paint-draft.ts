@@ -15,7 +15,10 @@ const MOCK_STORAGE_KEY = "pixel-globe-rush:mock-paint-draft:v1";
 type Stroke = { last: PixelCell | null; changes: PaintChanges; color: string | null; size: BrushSize };
 let eligibilityRequest: Promise<Uint8Array> | undefined;
 
-export function usePaintDraft(color: string | null, size: BrushSize, needsEligibility: boolean) {
+export function usePaintDraft(color: string | null, size: BrushSize, { paintMode, previewEligibility }: {
+  paintMode: boolean;
+  previewEligibility: boolean;
+}) {
   const storageKey = useRef(STORAGE_KEY);
   const current = useRef(new Map<number, string>());
   const active = useRef<Stroke | null>(null);
@@ -26,6 +29,7 @@ export function usePaintDraft(color: string | null, size: BrushSize, needsEligib
   const [storageError, setStorageError] = useState(false);
   const [eligible, setEligible] = useState<Uint8Array | null>();
   const [skippedWater, setSkippedWater] = useState(false);
+  const needsEligibility = paintMode || previewEligibility;
 
   useEffect(() => {
     if (!needsEligibility) return;
@@ -100,7 +104,7 @@ export function usePaintDraft(color: string | null, size: BrushSize, needsEligib
       setStorageError(true);
     }
   }, []);
-  const database = useDrawingDatabase(restore, readLocal, loadMockDraft, selectAccountStorage);
+  const database = useDrawingDatabase(restore, readLocal, loadMockDraft, selectAccountStorage, paintMode && painted.size > 0);
   const { save: saveDatabase, locked } = database;
   const save = useCallback(() => {
     saveLocal();

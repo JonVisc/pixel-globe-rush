@@ -1,6 +1,6 @@
 import { randomUUID } from "node:crypto";
 import type { Pool, PoolClient } from "pg";
-import { CONFIRMED_PAGE_SIZE, HOLD_MINUTES } from "@/lib/drawing";
+import { CONFIRMED_PAGE_SIZE, DRAFT_ACTIVITY_MINUTES, HOLD_MINUTES } from "@/lib/drawing";
 import type { DraftState, Drawing, PixelEntry } from "@/lib/drawing";
 import { PIXEL_PRICE_CENTS } from "@/lib/pixel-paint";
 import { transaction } from "@/lib/postgres";
@@ -95,6 +95,30 @@ export async function getDraft(pool: Pool, owner: string, subject?: string): Pro
      FROM owners owner LEFT JOIN pixel_drafts draft ON draft.owner_id = owner.id
      WHERE owner.id = $1 AND owner.auth_subject IS NOT DISTINCT FROM $2`, [owner, subject ?? null]);
   return { enabled: true, ...(rows[0] ?? { pixels: [], revision: 0, drawing: null }) };
+}
+
+export async function hasDraftOverlap(pool: Pool, owner: string, subject?: string) {
+  const { rows: [result] } = await pool.query<{ overlap: boolean }>(
+    `WITH requested AS MATERIALIZED (
+       SELECT (entry->>0)::integer AS pixel_index
+       FROM pixel_drafts draft
+       JOIN owners owner ON owner.id = draft.owner_id
+       CROSS JOIN LATERAL jsonb_array_elements(draft.pixels) AS entry
+       WHERE draft.owner_id = $1 AND owner.auth_subject IS NOT DISTINCT FROM $2
+         AND NOT EXISTS (
+           SELECT 1 FROM pixel_claims claim
+           WHERE claim.pixel_index = (entry->>0)::integer AND claim.expires_at IS NULL
+         )
+     )
+     SELECT EXISTS (
+       SELECT 1
+       FROM pixel_drafts other
+       CROSS JOIN LATERAL jsonb_array_elements(other.pixels) AS entry
+       WHERE other.owner_id <> $1
+         AND other.updated_at >= statement_timestamp() - make_interval(mins => $3)
+         AND (entry->>0)::integer IN (SELECT pixel_index FROM requested)
+     ) AS overlap`, [owner, subject ?? null, DRAFT_ACTIVITY_MINUTES]);
+  return result.overlap;
 }
 
 export function saveDraft(pool: Pool, owner: string, pixels: PixelEntry[], revision: number, subject?: string): Promise<DraftState> {

@@ -17,5 +17,5 @@ export default async function middleware(request: NextRequest, event: NextFetchE
 }
 
 export const config = {
-  matcher: ["/", "/api/drawing", "/api/drawing/hold", "/api/pixels/content"]
+  matcher: ["/", "/api/drawing", "/api/drawing/hold", "/api/drawing/overlap", "/api/pixels/content"]
 };

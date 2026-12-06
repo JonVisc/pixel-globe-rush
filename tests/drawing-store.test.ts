@@ -7,7 +7,8 @@ import { Pool } from "pg";
 import { COLUMNS, ROWS } from "@/lib/pixel-grid";
 import { parseDrawingPixels } from "@/lib/drawing";
 import type { PixelEntry } from "@/lib/drawing";
-import { confirmDrawing, DrawingError, getDraft, holdDrawing, listConfirmedPixels, releaseDrawing, saveDraft } from "@/lib/drawing-store";
+import { confirmDrawing, DrawingError, getDraft, hasDraftOverlap, holdDrawing, listConfirmedPixels, releaseDrawing, saveDraft } from "@/lib/drawing-store";
+import { DRAFT_ACTIVITY_MINUTES } from "@/lib/drawing";
 import { findSignedInOwner, linkDrawingOwner } from "@/lib/drawing-owner";
 import { editOwnedPixelContent, getOwnedPixelSelection } from "@/lib/pixel-content-store";
 
@@ -212,4 +213,34 @@ test("PostgreSQL groups content across purchases and isolates single-pixel and b
   assert.deepEqual((await getOwnedPixelSelection(pool, 1062))?.matching, [1062]);
   assert.equal((await getOwnedPixelSelection(pool, 2011))?.content, null);
   assert.deepEqual((await listConfirmedPixels(pool, -1)).pixels, selection(1061, 1062, 1065, 2011, 2012));
+});
+
+test("PostgreSQL checks only other recent drafts for available pixels in the authenticated buyer's own draft", {
+  skip: !testDatabase && "Set TEST_DATABASE_URL to exercise a real PostgreSQL database"
+}, async (t) => {
+  const pool = await isolatedDatabase(t);
+  await migrateOwners(pool);
+  const subject = "clerk:overlap-buyer";
+  const buyer = await linkDrawingOwner(pool, subject, undefined);
+  const other = randomUUID();
+  await saveDraft(pool, buyer.id, selection(3010, 3011), 0, subject);
+  assert.equal(await hasDraftOverlap(pool, buyer.id, subject), false);
+  await saveDraft(pool, other, [[3011, teal]], 0);
+  assert.equal(await hasDraftOverlap(pool, buyer.id, subject), true);
+  assert.equal(await hasDraftOverlap(pool, other), true);
+  assert.equal(await hasDraftOverlap(pool, buyer.id), false);
+  assert.equal(await hasDraftOverlap(pool, buyer.id, "clerk:wrong-account"), false);
+
+  await pool.query("UPDATE pixel_drafts SET updated_at = statement_timestamp() - make_interval(mins => $2) WHERE owner_id = $1",
+    [other, DRAFT_ACTIVITY_MINUTES + 1]);
+  assert.equal(await hasDraftOverlap(pool, buyer.id, subject), false);
+  await saveDraft(pool, other, [[3011, teal]], 1);
+  assert.equal(await hasDraftOverlap(pool, buyer.id, subject), true);
+
+  const held = await holdDrawing(pool, other, [[3011, teal]], 2);
+  assert(held.drawing);
+  await confirmDrawing(pool, held.drawing.id, "overlap-paid-pixel", 100);
+  await saveDraft(pool, other, [[3011, teal]], 4);
+  assert.equal(await hasDraftOverlap(pool, buyer.id, subject), false);
+  assert.deepEqual((await getDraft(pool, buyer.id, subject)).pixels, selection(3010, 3011));
 });

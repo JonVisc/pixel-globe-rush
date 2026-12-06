@@ -1,5 +1,5 @@
 import { randomUUID } from "node:crypto";
-import { CONFIRMED_PAGE_SIZE, HOLD_MINUTES } from "@/lib/drawing";
+import { CONFIRMED_PAGE_SIZE, DRAFT_ACTIVITY_MINUTES, HOLD_MINUTES } from "@/lib/drawing";
 import type { DraftState, Drawing, PixelEntry } from "@/lib/drawing";
 import { DrawingError } from "@/lib/drawing-store";
 import { COLUMNS } from "@/lib/pixel-grid";
@@ -14,7 +14,7 @@ const SAMPLE_COLORS = [
   [null, "#ab8cff", null]
 ] as const;
 
-type Draft = Pick<DraftState, "pixels" | "revision">;
+type Draft = Pick<DraftState, "pixels" | "revision"> & { updatedAt: number };
 type Reservation = { drawing: Drawing; pixels: PixelEntry[] };
 type OwnedPixel = { color: string; owner: string; content: PixelContent | null };
 
@@ -40,16 +40,16 @@ export function createMockDrawingStore(now = Date.now) {
   }
 
   function getDraft(owner: string): DraftState {
-    const draft = drafts.get(owner) ?? { pixels: [], revision: 0 };
+    const { pixels, revision } = drafts.get(owner) ?? { pixels: [], revision: 0 };
     const drawing = reservations.get(owner)?.drawing;
     return {
-      enabled: true, mock: true, ...draft,
+      enabled: true, mock: true, pixels, revision,
       drawing: drawing ? { ...drawing, state: drawing.state === "held" && !isHeld(drawing) ? "expired" : drawing.state } : null
     };
   }
 
   function writeDraft(owner: string, pixels: PixelEntry[], revision: number) {
-    drafts.set(owner, { pixels, revision: revision + 1 });
+    drafts.set(owner, { pixels, revision: revision + 1, updatedAt: now() });
     return getDraft(owner);
   }
 
@@ -77,6 +77,18 @@ export function createMockDrawingStore(now = Date.now) {
 
   return {
     getDraft,
+    hasDraftOverlap(owner: string) {
+      const draft = drafts.get(owner);
+      if (!draft?.pixels.length) return false;
+      const requested = new Set(draft.pixels.filter(([index]) => !owned.has(index)).map(([index]) => index));
+      if (!requested.size) return false;
+      const activeSince = now() - DRAFT_ACTIVITY_MINUTES * 60_000;
+      for (const [other, candidate] of drafts) {
+        if (other !== owner && candidate.updatedAt >= activeSince &&
+            candidate.pixels.some(([index]) => requested.has(index))) return true;
+      }
+      return false;
+    },
     saveDraft(owner: string, pixels: PixelEntry[], revision: number) {
       const current = getDraft(owner);
       expectRevision(current, revision);
