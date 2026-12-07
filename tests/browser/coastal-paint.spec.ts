@@ -22,6 +22,8 @@ test("a coastal brush stroke keeps eligible cells through undo, redo, and reload
     await review.click();
     await expect(dialog.getByText("11 pixels at $1.00 each", { exact: true })).toBeVisible();
     await expect(dialog.getByText("$11.00 USD", { exact: true })).toBeVisible();
+    await expect(dialog.getByRole("link", { name: "Draft purchase terms" })).toHaveAttribute("href", "/purchase-terms");
+    await expect(dialog.getByRole("link", { name: "Draft content policy" })).toHaveAttribute("href", "/content-policy");
     await dialog.getByRole("button", { name: "Keep painting" }).click();
   }
 

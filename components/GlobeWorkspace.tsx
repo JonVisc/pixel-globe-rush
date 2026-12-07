@@ -8,6 +8,7 @@ import EqualAreaMap from "@/components/EqualAreaMap";
 import CopyPurchaseLink from "@/components/CopyPurchaseLink";
 import PixelContentEditor from "@/components/PixelContentEditor";
 import PlaceSearch from "@/components/PlaceSearch";
+import SiteInfoLinks from "@/components/SiteInfoLinks";
 import { BuyerAccountMenu } from "@/components/BuyerAccount";
 import PaintTools, { DrawingReview } from "@/components/PaintTools";
 import type { PaintTool } from "@/components/PaintTools";
@@ -324,26 +325,28 @@ export default function GlobeWorkspace({ sharedPixels, origin }: { sharedPixels?
   return (
     <main className="app-shell">
       <header className="topbar">
-        <h1 className="brand-heading">
-          <Link className="brand" href="/" aria-label="Pixel Globe Rush home" onClick={(event) => {
-            if (purchase || event.metaKey || event.ctrlKey || event.shiftKey || event.altKey) return;
-            event.preventDefault();
-            draft.input.end();
-            setPaintMode(false);
-            setReviewing(false);
-            setView("globe");
-            setSelected(null);
-            setSearchedPlace(null);
-            setContentEdit(null);
-            setLookup(null);
-            setResetCount((count) => count + 1);
-          }}>
-            <span className="brand-mark" aria-hidden="true">◈</span>
-            <span>PIXEL <span className="brand-light">GLOBE RUSH</span></span>
-          </Link>
-        </h1>
+        <div className="topbar-identity">
+          <h1 className="brand-heading">
+            <Link className="brand" href="/" aria-label="Pixel Globe Rush home" onClick={(event) => {
+              if (purchase || event.metaKey || event.ctrlKey || event.shiftKey || event.altKey) return;
+              event.preventDefault();
+              draft.input.end();
+              setPaintMode(false);
+              setReviewing(false);
+              setView("globe");
+              setSelected(null);
+              setSearchedPlace(null);
+              setContentEdit(null);
+              setLookup(null);
+              setResetCount((count) => count + 1);
+            }}>
+              <span className="brand-mark" aria-hidden="true">◈</span>
+              <span>PIXEL <span className="brand-light">GLOBE RUSH</span></span>
+            </Link>
+          </h1>
+          <SiteInfoLinks />
+        </div>
         <div className="topbar-tools">
-          <Link className="about-link" href="/why">Why</Link>
           <BuyerAccountMenu />
           <button type="button" className="paint-toggle" ref={paintToggle} aria-pressed={paintMode}
             onClick={(event) => {

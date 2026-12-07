@@ -59,20 +59,55 @@ Backfill stable owners from existing draft owner IDs and preserve confirmed clai
 | 4. Add pixel content and highlights | Support single-pixel and bulk edits, details panel content, and two highlight styles. | Same content across islands and purchases, different content for the same owner, isolated single-pixel edits, map keyboard navigation, and view switching. |
 | 5. Show draft overlap | Show one advisory banner based on a boolean overlap query. | Two distinct active drafts can overlap and proceed to checkout. The query exposes no count, locations, or identities and excludes the current buyer. |
 | 6. Add share links for purchased pixels | Give buyers a copyable short link on the site’s domain, such as `/s/<code>`, for each confirmed purchase. Opening it centers and zooms the globe to fit the purchase and highlights its published pixels, including disconnected groups. | An anonymous visitor can open the link and switch between the globe and map while retaining the highlight. Test one pixel, disconnected groups, and a purchase spanning the antimeridian. Verify that the link still works after content edits and never exposes draft, payment, or private account data. |
-| 7. Integrate the provider in test mode | Add provider-hosted card collection, transactional claim acquisition before capture, verified events, and reconciliation. | Test card authentication, concurrent checkout, duplicate and out-of-order events, payment amount and currency checks, and provider success before database confirmation. |
-| 8. Enable live checkout | Enable live payments after staging purchase and recovery checks. | Verify purchase through public display and confirm that checkout can be disabled while existing purchases remain visible. |
 | 9. Make painting and checkout mobile-friendly | Tune the globe, map, and paint tools for touch. Make review, sign-in, and the Stripe checkout handoff usable on small screens. | Verify on iOS Safari and Android Chrome that buyers can pan, pinch to zoom, paint precisely, undo a stroke, and review the total. Cover keyboard and safe-area layout, card authentication, and preserving the draft on return, cancellation, or interruption. |
 | 10. Define purchase terms and enforce content rules | Draft purchase terms and an acceptable-use policy for pixel colors, statements, and linked sites, including changes after purchase. Define prohibited content and when a violation can lead to removal or permanent forfeiture of the affected pixel rights. Obtain legal review of enforcement, notice, appeals, and refund and dispute handling. | Show the terms before payment and record the version accepted. Test a prohibited post-purchase edit through reporting, review, notice, appeal, and the approved outcome. Verify that any forfeiture applies only to the affected pixels and that paid records remain available for audit. |
 | 11. Prepare SEO and the launch promotion plan | Make public pages discoverable with descriptive titles, canonical URLs, a sitemap, and share previews. Write a channel and timing plan covering prelaunch outreach, launch-week community and creator promotion, and follow-up advertising. Use the chosen domain when it is purchased and connected. | Verify crawlable public pages and accurate share previews on the launch domain. Document the audience, promotion channels, dates relative to launch, creative, links, and success measures. Schedule the advertising push around the domain going live and checkout passing its launch checks. |
 | 12. Implement checkout with fake payments | Add a simulated provider to exercise database acquisition, capture, recovery, and review without a live connection to the payment provider. | Real PostgreSQL race with one winner and no partial claims or losing charge. Cover retries, declined and uncertain capture, interrupted confirmation, and locked pixels during refund or dispute review. |
+| 7. Integrate Stripe in test mode | Integrate hosted card collection, transactional claim acquisition before capture, verified events, and reconciliation after the simulated checkout passes. | Test card authentication, concurrent checkout, duplicate and out-of-order events, payment amount and currency checks, and provider success before database confirmation. |
+| 8. Enable live checkout | Enable live payments after staging purchase, policy enforcement, and recovery checks. | Verify purchase through public display and confirm that checkout can be disabled while existing purchases remain visible. |
 
-Use the mobile and purchase-policy checks as sign-off for public launch. The live payment checks in Step 8 can be completed before public promotion.
+The table is in execution order and preserves the existing checkpoint numbers. Steps 7 and 8 are the final two checkpoints. Use the mobile and purchase-policy checks as sign-off for public launch.
 
 ### Step 9 first pass and hosted preview
 
 - Start with touch painting, map navigation, safe areas, and drawing review using the existing stylesheet. Test on narrow Chromium viewports locally, then use a hosted preview to test iOS Safari and Android Chrome. Verify sign-in and the Stripe return and cancellation paths after the test-mode integration in Step 7.
 - Deploy to Vercel Preview with a separate hosted PostgreSQL database and a Preview-scoped `DATABASE_URL`. Vercel installs with `npm ci` and runs the migration script before the app build. Use development Clerk credentials if testing sign-in.
 - Smoke-test draft persistence across reloads, overlap in two browser sessions, and anonymous sharing from seeded confirmed purchases. Check query latency with representative data before enabling live payments. The hosted preview can run these checks before Stripe checkout is available.
+
+### Step 10 policy and moderation
+
+The `/purchase-terms` and `/content-policy` pages contain review drafts. Before publishing effective terms, confirm the seller’s legal identity, jurisdiction, support and appeals channels, notice and appeal timing, refund treatment, and enforcement language with counsel. Assign effective dates and version identifiers to the reviewed text. Disclose the price, availability, forfeiture, and permanent purchase ban beside the checkout action and obtain explicit acceptance before starting payment.
+
+**Proposed schema for approval.** No migration is approved for these changes yet.
+
+```mermaid
+erDiagram
+    POLICY_VERSIONS ||--o{ PURCHASE_POLICY_ACCEPTANCES : governs
+    PIXEL_DRAWINGS ||--o| PURCHASE_POLICY_ACCEPTANCES : records
+    PIXEL_DRAWINGS ||--o{ PIXEL_REPORTS : identifies
+    PIXEL_DRAWINGS ||--o{ PIXEL_FORFEITURES : preserves
+    OWNERS ||--o{ PIXEL_REPORTS : submits
+    PIXEL_REPORTS ||--o{ PIXEL_MODERATION_EVENTS : records
+    OWNERS ||--o{ PIXEL_MODERATION_EVENTS : acts
+    PIXEL_MODERATION_EVENTS ||--o| PIXEL_FORFEITURES : authorizes
+    OWNERS ||--o| OWNER_PURCHASE_BANS : receives
+    PIXEL_MODERATION_EVENTS ||--o| OWNER_PURCHASE_BANS : establishes
+```
+
+| Entity | Proposed fields and constraints |
+| --- | --- |
+| `policy_versions` | Immutable version ID, effective timestamp, and archived purchase terms and content policy text. Only reviewed, effective versions are eligible for acceptance. |
+| `purchase_policy_acceptances` | Drawing ID as primary key, policy version ID, and server-recorded acceptance time. The drawing identifies the buyer. Existing drawings keep their history without a fabricated acceptance record. |
+| `pixel_claims` | Active pixel claims remain unique by grid index. Add `moderation_state` with `published` and `hidden`. Existing claims default to `published`. Hide a pixel during review while keeping it unavailable for purchase. Public colors, content, and share previews omit hidden pixels. |
+| `pixel_reports` | ID, pixel index, original drawing ID, reporter owner ID, reason, optional bounded details, creation time, and a private snapshot of the reported color and content. Identify a purchase by drawing and index so historical reports remain attached to that purchase after resale. Restrict duplicate active reports from one reporter for the same purchase and pixel. Index open reports and purchase history. |
+| `pixel_moderation_events` | Append-only event ID, report ID, actor owner ID, event type, reason, and server time. Record review decisions, delivery of notices, appeals, and final outcomes. Index by report and event order. |
+| `pixel_forfeitures` | Archive the affected drawing and pixel with the final moderation event, timestamp, and private evidence. The primary key is `(drawing_id, pixel_index)`, which allows the same pixel to be bought again while preserving earlier decisions. |
+| `owner_purchase_bans` | One permanent ban per durable owner ID, with the authorizing moderation event and server timestamp. Keep the ban attached to the owner through account linking. Check it server-side before creating a payment attempt and again before acquiring claims for capture. |
+
+1. Let signed-in visitors report a confirmed pixel. Validate claim identity and capture the reported content server-side. Reports alone do not affect publication or ownership.
+2. Restrict decisions to authorized moderators. Scope a hide, restoration, or forfeiture to the specifically reviewed pixels. Validate the original drawing and current content in the same transaction so an old report cannot suppress a replacement edit or a later buyer’s claim. Prevent owners from republishing a hidden pixel while review is open.
+3. Notify the buyer of the decision, policy basis, affected pixels, and appeal path. When the forfeiture decision is final, archive the affected claims, permanently ban the buyer from future purchases, and release those exact active claims in one transaction. Other buyers can then purchase the released pixels. Preserve the original purchase, payment, and moderation records. Serialize the ban and checkout eligibility checks on the owner record. Cancel attempts that have yet to enter capture and reconcile any uncertain capture or open payment dispute before releasing a claim with an unsettled financial state.
+4. Test that a report alone leaves the claim intact, a hidden pixel remains unavailable, and a final forfeiture releases it exactly once. Verify that another account can buy the released pixel, the banned buyer cannot start or complete a later purchase, and an old report or share link cannot affect the new owner. Include simultaneous checkout, case replay, notices, appeals, and versioned policy acceptance.
 
 ### PostgreSQL index review
 
@@ -91,4 +126,4 @@ Run tests, lint, and type checking at each checkpoint. Run PostgreSQL integratio
 ## Open decisions
 
 - Confirm launch pricing and currency. The existing review uses $1.00 USD per pixel.
-- Select the payment provider before test-mode integration.
+- Approve the Step 10 schema before implementing moderation migrations.

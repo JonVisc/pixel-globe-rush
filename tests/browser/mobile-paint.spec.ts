@@ -5,6 +5,7 @@ test.use({ viewport: { width: 375, height: 667 }, isMobile: true, hasTouch: true
 
 test("a phone-sized map supports pinch zoom, touch painting, undo, and drawing review", async ({ page, context }) => {
   await page.goto("/");
+  await expect(page.getByRole("link", { name: "Terms & Conditions", exact: true })).toBeVisible();
   await page.getByRole("button", { name: "Equal-area map" }).tap();
   await expect(page.getByRole("searchbox", { name: "City or town" })).toBeVisible();
   const map = page.locator(".map-canvas");
