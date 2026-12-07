@@ -33,17 +33,21 @@ test("invalid coordinates return HTTP 400 without a geocoder call", async (t) =>
 test("the place route enriches land cells, reuses cached addresses, and falls back offline", async (t) => {
   const previousContact = process.env.GEOCODING_CONTACT;
   const previousEndpoint = process.env.NOMINATIM_REVERSE_URL;
+  const previousDatabase = process.env.DATABASE_URL;
+  delete process.env.DATABASE_URL;
   t.after(() => {
     if (previousContact === undefined) delete process.env.GEOCODING_CONTACT;
     else process.env.GEOCODING_CONTACT = previousContact;
     if (previousEndpoint === undefined) delete process.env.NOMINATIM_REVERSE_URL;
     else process.env.NOMINATIM_REVERSE_URL = previousEndpoint;
+    if (previousDatabase === undefined) delete process.env.DATABASE_URL;
+    else process.env.DATABASE_URL = previousDatabase;
   });
 
   let now = 10_000;
   t.mock.method(Date, "now", () => now);
   const responses = [
-    Response.json({ address: { city: "San Diego", state: "California", country: "United States", suburb: "Clairemont" } }),
+    Response.json({ licence: "Data © OpenStreetMap contributors", address: { city: "San Diego", state: "California", country: "United States", suburb: "Clairemont" } }),
     Response.json({ address: { city: "San Diego", state: "California", neighbourhood: "San Diego" } })
   ];
   const fetchMock = t.mock.method(globalThis, "fetch", async () => {
@@ -70,6 +74,7 @@ test("the place route enriches land cells, reuses cached addresses, and falls ba
   assert.equal(detail.locality, "San Diego");
   assert.equal(detail.region, "California");
   assert.equal(detail.displayName, "San Diego, California");
+  assert.equal(detail.addressSource, "openstreetmap");
   assert.equal(fetchMock.mock.callCount(), 1);
   const [input, options] = fetchMock.mock.calls[0].arguments;
   const url = new URL(String(input));
@@ -91,5 +96,9 @@ test("the place route enriches land cells, reuses cached addresses, and falls ba
 
   now += 1100;
   assert.deepEqual(await getPlace(34.052, -118.24), offline);
+  assert.equal(fetchMock.mock.callCount(), 3);
+
+  now += 90 * 86_400_000;
+  assert.deepEqual(await getPlace(selected.lat, selected.lon), detail);
   assert.equal(fetchMock.mock.callCount(), 3);
 });

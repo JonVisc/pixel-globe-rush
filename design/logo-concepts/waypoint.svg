@@ -1,0 +1,8 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="458" height="98" viewBox="0 0 458 98" role="img" aria-labelledby="title desc">
+  <title id="title">Pixel Globe Rush • Waypoint</title>
+  <desc id="desc">A map pin with a painted square at its center. Logo for a dark background.</desc>
+  <g transform="translate(9 9)"><path d="M23 9h34l12 12v31L40 74 11 52V21z" fill="#12343b" stroke="#7ee9c5" stroke-width="4" stroke-linejoin="round"/>
+      <path d="M24 25h32v27H24zM40 25v27M24 38.5h32" fill="none" stroke="#7ee9c5" stroke-width="2.5" stroke-linejoin="round"/>
+      <rect x="40" y="25" width="16" height="13.5" fill="#ffcf71"/>
+      <path d="M33 60h14l-7 6z" fill="#7ee9c5"/></g><text x="104" y="57" fill="#edf6ff" font-family="Manrope, Avenir Next, DejaVu Sans, sans-serif" font-size="36" font-weight="800" letter-spacing="-1.1">Pixel Globe <tspan fill="#7ee9c5">Rush</tspan></text>
+</svg>

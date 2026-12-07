@@ -1,4 +1,5 @@
 import Link from "next/link";
+import BrandIdentity from "@/components/BrandIdentity";
 import SiteInfoLinks from "@/components/SiteInfoLinks";
 import { pageMetadata } from "@/lib/site-metadata";
 
@@ -13,8 +14,7 @@ export default function WhyPage() {
     <div className="app-shell why-shell document-shell">
       <header className="topbar">
         <Link className="brand" href="/" aria-label="Pixel Globe Rush home">
-          <span className="brand-mark" aria-hidden="true">◈</span>
-          <span>PIXEL <span className="brand-light">GLOBE RUSH</span></span>
+          <BrandIdentity />
         </Link>
         <SiteInfoLinks onWhyPage />
       </header>

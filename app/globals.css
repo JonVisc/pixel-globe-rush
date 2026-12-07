@@ -20,9 +20,9 @@ button { font: inherit; color: inherit; }
 .app-shell { height: 100vh; height: 100dvh; display: grid; grid-template-rows: auto minmax(0, 1fr); }
 .topbar { min-height: 60px; border-bottom: 1px solid var(--line); display: flex; align-items: center; justify-content: space-between; gap: 12px; padding: 8px clamp(16px, 2vw, 32px); background: #080e17; }
 .brand-heading { margin: 0; }
-.brand { display: flex; gap: 10px; align-items: center; font-weight: 800; letter-spacing: .13em; font-size: 13px; }
-.brand-mark { color: var(--cyan); font-size: 23px; }
-.brand-light { color: #a0b4ca; font-weight: 500; }
+.brand { display: flex; gap: 8px; align-items: center; font-weight: 800; letter-spacing: .025em; font-size: 14px; white-space: nowrap; }
+.brand-icon { display: block; flex: none; }
+.brand-accent { color: #8dcbff; }
 .topbar-identity, .site-info-links { display: flex; align-items: center; flex-wrap: wrap; gap: clamp(4px, 1.2vw, 14px); }
 .site-info-links a { white-space: nowrap; }
 .site-info-links a[aria-current="page"] { text-decoration: underline; text-underline-offset: 4px; }
@@ -128,6 +128,7 @@ button { font: inherit; color: inherit; }
 @media (max-width: 400px) {
   .topbar { padding-inline: 12px; }
   .brand { gap: 6px; font-size: 11px; }
+  .brand-icon { width: 30px; height: 30px; }
   .view-switch button { padding-inline: 7px; font-size: 11px; }
 }
 
@@ -231,7 +232,6 @@ button { font: inherit; color: inherit; }
 
 @media (max-width: 350px) {
   .topbar { gap: 6px; padding-inline: 8px; }
-  .brand { letter-spacing: .09em; }
   .view-switch { gap: 2px; }
   .view-switch button { padding-inline: 5px; }
 }

@@ -8,7 +8,10 @@ export type PlaceInfo = {
   locality?: string;
   neighborhood?: string;
   nearby?: string;
+  addressSource?: "openstreetmap";
 };
+
+export type PlaceAddress = Pick<PlaceInfo, "country" | "region" | "locality" | "neighborhood" | "addressSource">;
 
 export function wikipediaLocalityLink(place: PlaceInfo | undefined) {
   if (!place) return;

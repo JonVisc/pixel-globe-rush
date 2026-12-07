@@ -1,0 +1,8 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="458" height="98" viewBox="0 0 458 98" role="img" aria-labelledby="title desc">
+  <title id="title">Pixel Globe Rush • Gridline</title>
+  <desc id="desc">A globe grid with one pixel marked in gold. Logo for a dark background.</desc>
+  <g transform="translate(9 9)"><circle cx="40" cy="40" r="30" fill="#102338" stroke="#81ccfa" stroke-width="4"/>
+      <ellipse cx="40" cy="40" rx="13" ry="30" fill="none" stroke="#81ccfa" stroke-width="3"/>
+      <path d="M11 40h58M16 23c7 4 15 6 24 6s17-2 24-6M16 57c7-4 15-6 24-6s17 2 24 6" fill="none" stroke="#81ccfa" stroke-width="2.5" stroke-linecap="round"/>
+      <rect x="46" y="23" width="15" height="15" rx="2" fill="#ffcf71" stroke="#102338" stroke-width="3"/></g><text x="105" y="59" fill="#edf6ff" font-family="Manrope, Avenir Next, DejaVu Sans, sans-serif" font-size="38" font-weight="800" letter-spacing="-1.6">Pixel Globe <tspan fill="#ffcf71">Rush</tspan></text>
+</svg>

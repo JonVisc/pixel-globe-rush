@@ -8,6 +8,7 @@ import EqualAreaMap from "@/components/EqualAreaMap";
 import CopyPurchaseLink from "@/components/CopyPurchaseLink";
 import PixelContentEditor from "@/components/PixelContentEditor";
 import PlaceSearch from "@/components/PlaceSearch";
+import BrandIdentity from "@/components/BrandIdentity";
 import SiteInfoLinks from "@/components/SiteInfoLinks";
 import { BuyerAccountMenu } from "@/components/BuyerAccount";
 import PaintTools, { DrawingReview } from "@/components/PaintTools";
@@ -340,8 +341,7 @@ export default function GlobeWorkspace({ sharedPixels, origin }: { sharedPixels?
               setLookup(null);
               setResetCount((count) => count + 1);
             }}>
-              <span className="brand-mark" aria-hidden="true">◈</span>
-              <span>PIXEL <span className="brand-light">GLOBE RUSH</span></span>
+              <BrandIdentity />
             </Link>
           </h1>
           <SiteInfoLinks />
@@ -458,6 +458,9 @@ export default function GlobeWorkspace({ sharedPixels, origin }: { sharedPixels?
                   )}
                   <a href={`https://www.openstreetmap.org/?mlat=${selected.lat}&mlon=${selected.lon}#map=10/${selected.lat}/${selected.lon}`}
                     target="_blank" rel="noreferrer">Open this pixel on OpenStreetMap ↗</a>
+                  {place?.addressSource === "openstreetmap" && (
+                    <a href="https://www.openstreetmap.org/copyright" target="_blank" rel="noreferrer">Place names © OpenStreetMap contributors</a>
+                  )}
                 </div>
               </div>
             </aside>
