@@ -420,7 +420,7 @@ export default function GlobeWorkspace({ sharedPixels, origin }: { sharedPixels?
                       <>
                         {!!ownedSelection.content?.statement && <p className="pixel-statement">{ownedSelection.content.statement}</p>}
                         {!!ownedSelection.content?.websiteUrl && (
-                          <a className="pixel-website" href={ownedSelection.content.websiteUrl} target="_blank" rel="noopener noreferrer">
+                          <a className="pixel-website" href={ownedSelection.content.websiteUrl} target="_blank" rel="ugc sponsored noopener noreferrer">
                             {ownedSelection.content.websiteUrl} ↗
                           </a>
                         )}

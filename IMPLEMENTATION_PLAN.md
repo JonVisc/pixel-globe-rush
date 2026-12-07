@@ -109,6 +109,20 @@ erDiagram
 3. Notify the buyer of the decision, policy basis, affected pixels, and appeal path. When the forfeiture decision is final, archive the affected claims, permanently ban the buyer from future purchases, and release those exact active claims in one transaction. Other buyers can then purchase the released pixels. Preserve the original purchase, payment, and moderation records. Serialize the ban and checkout eligibility checks on the owner record. Cancel attempts that have yet to enter capture and reconcile any uncertain capture or open payment dispute before releasing a claim with an unsettled financial state.
 4. Test that a report alone leaves the claim intact, a hidden pixel remains unavailable, and a final forfeiture releases it exactly once. Verify that another account can buy the released pixel, the banned buyer cannot start or complete a later purchase, and an old report or share link cannot affect the new owner. Include simultaneous checkout, case replay, notices, appeals, and versioned policy acceptance.
 
+### Step 11 search and launch promotion
+
+Set `SITE_URL` to the final HTTPS domain once it is connected in Vercel. Redirect alternate production domains to the chosen domain through Vercel. The sitemap lists the public homepage and Why page. Share links carry their own canonical URL, text, and map image. Draft policy pages and Vercel previews carry a `noindex` directive, and preview robots files omit the sitemap announcement. Once the domain is live, verify the canonical URLs, submit `/sitemap.xml` in Google Search Console, and check homepage and purchase cards using their public URLs. [Google sitemap guidance](https://developers.google.com/search/docs/crawling-indexing/sitemaps/build-sitemap)
+
+Define launch day as the first day on the chosen domain after checkout, mobile review, and policy sign-off. Use the prior two weeks for testing and outreach.
+
+| Timing | Audience and channel | Material and destination | Measure |
+| --- | --- | --- | --- |
+| Two weeks before launch | Invite a small group of geography, mapping, and indie-project contacts to the hosted preview. | A short demo showing city search, touch painting, and an example share card. Link to the preview and collect feedback directly. | Testers who complete painting and review, plus reproducible mobile issues. |
+| Launch day and the following week | Post in mapping and indie-builder communities where promotion is allowed. Share the Why page with graphics and geography creators. | Use a short globe recording for the launch announcement, the Why page for the build story, and real `/s/` examples shared with the buyers’ permission. | Tagged visits, starts in Paint Mode, checkout completion, and shares by channel. |
+| Weeks two through four | Follow up with communities and creators that sent engaged visitors. Test a small paid campaign once an advertising budget is approved. | Use the best-performing creative, with tagged links to the homepage. Report the city-search-to-checkout funnel and verified purchases. | Cost per completed purchase and net contribution after processing fees and refunds. Expand spend only if the measured economics support it. |
+
+Use consistent `utm_source`, `utm_medium`, and `utm_campaign` values for outreach and advertising links. Canonical URLs should omit those parameters. Assign a launch owner to record outcomes and adjust the channel plan using the first week’s data.
+
 ### PostgreSQL index review
 
 | Read or write path | Index coverage |

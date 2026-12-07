@@ -25,5 +25,5 @@ export function purchasePreview({ pixels, content }: SharedPurchase) {
   const summary = [pixelCount, area, location].filter(Boolean).join(" · ");
   const title = `${shorten(statement || website || [pixelCount, location].filter(Boolean).join(" · "), 55)} | Pixel Globe Rush`;
   const description = shorten(`${summary}. ${statement || (website ? `Website: ${website}` : "Explore this purchase on the globe.")}`, 170);
-  return { title, description };
+  return { title, description, summary };
 }

@@ -42,6 +42,10 @@ Select a purchased pixel to see its statement and website. Gold highlights the o
 
 Choose **Shareable Link** in the confirmation dialog or on a pixel you own to copy the link. Anyone can open it to see that purchase highlighted on the globe and equal-area map. Link previews include the purchase’s pixel count, area, location when available, and a public statement or website. The link keeps working when you edit that content.
 
+## Search and share metadata
+
+Set `SITE_URL` on Vercel to the final HTTPS origin when the launch domain is ready. The app falls back to Vercel’s production URL or the project’s `vercel.app` address. The homepage and Why page appear in `/sitemap.xml`, and confirmed purchase links provide their own canonical URLs and map previews. Preview deployments and draft policies use `noindex`.
+
 ## PostgreSQL setup
 
 1. Create a PostgreSQL database for Pixel Globe Rush.

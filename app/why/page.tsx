@@ -1,11 +1,12 @@
-import type { Metadata } from "next";
 import Link from "next/link";
 import SiteInfoLinks from "@/components/SiteInfoLinks";
+import { pageMetadata } from "@/lib/site-metadata";
 
-export const metadata: Metadata = {
+export const metadata = pageMetadata({
+  path: "/why",
   title: "Why Pixel Globe Rush?",
-  description: "The inspiration, geography, and engineering behind Pixel Globe Rush."
-};
+  description: "How a pixel billboard inspired an interactive globe, and what coastline data and equal-area mapping taught us while building it."
+});
 
 export default function WhyPage() {
   return (

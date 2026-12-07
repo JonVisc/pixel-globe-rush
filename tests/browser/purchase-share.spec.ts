@@ -14,7 +14,7 @@ async function reserve(request: APIRequestContext, indices: number[]) {
 }
 
 test("a buyer can copy their confirmed purchase link and an anonymous visitor can inspect the pixel", async ({ page, browser, context, baseURL }) => {
-  test.setTimeout(45_000);
+  test.setTimeout(60_000);
   const col = 1497;
   const row = 389;
   const index = row * COLUMNS + col;
@@ -41,7 +41,7 @@ test("a buyer can copy their confirmed purchase link and an anonymous visitor ca
       expect(response.ok()).toBe(true);
       return (await response.text()).split("</head>")[0];
     }
-    expect(await previewHead("/")).toContain('property="og:description" content="A pixel-by-pixel interactive 3D globe.');
+    expect(await previewHead("/")).toContain('property="og:description" content="Explore the world one pixel at a time.');
     expect(await previewHead(url)).toContain('property="og:title" content="1 pixel · Senegal | Pixel Globe Rush"');
 
     const edited = await page.request.put("/api/pixels/content", {
@@ -52,6 +52,14 @@ test("a buyer can copy their confirmed purchase link and an anonymous visitor ca
     expect(preview).toContain('property="og:title" content="Open from the same purchase link | Pixel Globe Rush"');
     expect(preview).toContain('property="og:site_name" content="Pixel Globe Rush"');
     expect(preview).toContain('property="og:description" content="1 pixel · 149 km² · Senegal. Open from the same purchase link"');
+    expect(preview).toContain(`rel="canonical" href="https://pixel-globe-rush.example${path}"`);
+    expect(preview).toContain(`property="og:image" content="https://pixel-globe-rush.example${path}/image"`);
+    const image = await visitor.request.get(`${path}/image`);
+    expect(image.status()).toBe(200);
+    expect(image.headers()["content-type"]).toContain("image/png");
+    expect(image.headers()["cache-control"]).toBe("no-store");
+    const png = await image.body();
+    expect([png.readUInt32BE(16), png.readUInt32BE(20)]).toEqual([1200, 630]);
     const publicPage = await visitor.newPage();
     expect((await publicPage.goto(url))?.status()).toBe(200);
     const globe = publicPage.locator(".globe-wrap canvas");

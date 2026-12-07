@@ -21,7 +21,9 @@ export default defineConfig({
       NEXT_TELEMETRY_DISABLED: "1",
       NEXT_PUBLIC_CLERK_PUBLISHABLE_KEY: "",
       NODE_ENV: "development",
-      PIXEL_DRAWING_MOCK: "1"
+      PIXEL_DRAWING_MOCK: "1",
+      SITE_URL: "https://pixel-globe-rush.example",
+      VERCEL_ENV: ""
     }
   }
 });
