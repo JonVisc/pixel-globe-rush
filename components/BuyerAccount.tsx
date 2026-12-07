@@ -1,14 +1,14 @@
 "use client";
 
 import { ClerkProvider, UserButton, useAuth, useClerk } from "@clerk/nextjs";
-import { createContext, useContext, useEffect, useRef, useState } from "react";
+import React, { useContext, useEffect, useRef, useState } from "react";
 import type { ReactNode } from "react";
 
-const BuyerAuthContext = createContext(false);
+const BuyerAuthContext = React.createContext(false);
 
-export function BuyerAccountProvider({ enabled, children }: { enabled: boolean; children: ReactNode }) {
-  if (!enabled) return children;
-  return <ClerkProvider afterSignOutUrl="/">
+export function BuyerAccountProvider({ publishableKey, children }: { publishableKey?: string; children: ReactNode }) {
+  if (!publishableKey) return children;
+  return <ClerkProvider publishableKey={publishableKey} afterSignOutUrl="/">
     <BuyerAuthContext.Provider value={true}>
       <ReloadOnAccountChange />
       {children}

@@ -1,6 +1,6 @@
 import type { Metadata, Viewport } from "next";
 import { BuyerAccountProvider } from "@/components/BuyerAccount";
-import { buyerAuthEnabled } from "@/lib/buyer-auth";
+import { buyerPublishableKey } from "@/lib/buyer-auth";
 import { previewDeployment, siteOrigin } from "@/lib/site-metadata";
 import "./globals.css";
 
@@ -15,7 +15,7 @@ export const viewport: Viewport = { viewportFit: "cover" };
 export default function RootLayout({ children }: Readonly<{ children: React.ReactNode }>) {
   return (
     <html lang="en">
-      <body><BuyerAccountProvider enabled={buyerAuthEnabled()}>{children}</BuyerAccountProvider></body>
+      <body><BuyerAccountProvider publishableKey={buyerPublishableKey()}>{children}</BuyerAccountProvider></body>
     </html>
   );
 }
