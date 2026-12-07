@@ -1,7 +1,9 @@
 import countries from "@/data/countries.json";
 import places from "@/data/places.json";
 import land from "@/public/land.json";
-import { EARTH_RADIUS_KM } from "./pixel-grid";
+import type { Land } from "./land";
+import { createLandCoverage } from "./paint-eligibility";
+import { COLUMNS, EARTH_RADIUS_KM } from "./pixel-grid";
 import type { PixelCell } from "./pixel-grid";
 import type { PlaceInfo } from "./place-info";
 
@@ -26,7 +28,7 @@ function contains(polygons: Polygon[], lon: number, lat: number) {
   );
 }
 
-const landPolygons = land.features.map(({ geometry }) => geometry.coordinates);
+let landCoverage: Uint8Array | undefined;
 
 const radians = Math.PI / 180;
 function distanceKm(lat: number, lon: number, place: { lat: number; lon: number }) {
@@ -35,12 +37,13 @@ function distanceKm(lat: number, lon: number, place: { lat: number; lon: number 
   return 2 * EARTH_RADIUS_KM * Math.asin(Math.sqrt(Math.min(1, h)));
 }
 
-export function localPlace({ lat, lon }: PixelCell): PlaceInfo {
-  const country = countries.find(({ polygons }) => contains(polygons, lon, lat))?.name;
-  if (!country && !contains(landPolygons, lon, lat)) {
+export function localPlace({ col, row, lat, lon }: PixelCell): PlaceInfo {
+  landCoverage ??= createLandCoverage(land as unknown as Land);
+  if (!landCoverage[row * COLUMNS + col]) {
     return { lat, lon, displayName: "Water", surface: "water" };
   }
 
+  const country = countries.find(({ polygons }) => contains(polygons, lon, lat))?.name;
   let nearby: string | undefined;
   let distance = 30;
   for (const place of places) {

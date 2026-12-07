@@ -23,7 +23,7 @@ function markBoundary(cells: Uint8Array, row: number, minColumn: number, maxColu
   if (last >= COLUMNS) cells[offset] = 1;
 }
 
-export function createPaintEligibility(land: Land) {
+export function createLandCoverage(land: Land) {
   const landCells = new Uint8Array(COLUMNS * ROWS);
   const rowEdges = Array.from({ length: ROWS + 1 }, (_, row) => latitudeAtRow(row));
   const rowCenters = Array.from({ length: ROWS }, (_, row) => latitudeAtRow(row + 0.5));
@@ -76,6 +76,11 @@ export function createPaintEligibility(land: Land) {
     }
   }
 
+  return landCells;
+}
+
+export function createPaintEligibility(land: Land) {
+  const landCells = createLandCoverage(land);
   const eligible = new Uint8Array(landCells.length);
   for (let row = 0; row < ROWS; row++) {
     const offset = row * COLUMNS;

@@ -3,12 +3,12 @@ import { test } from "node:test";
 import { cameraProgress } from "@/lib/camera-transition";
 import { isPixelDrag, pointerTravel } from "@/lib/pixel-gesture";
 
-test("a stationary click and movement up to 10 CSS pixels can select a cell", () => {
+test("a stationary click and movement up to 14 CSS pixels can select a cell", () => {
   assert.equal(isPixelDrag(pointerTravel(0, 0, 0)), false);
-  assert.equal(isPixelDrag(pointerTravel(0, 8, 0)), false);
-  assert.equal(isPixelDrag(pointerTravel(0, 6, 8)), false);
-  assert.equal(isPixelDrag(pointerTravel(0, 11, 0)), true);
-  assert.equal(isPixelDrag(pointerTravel(0, 8, 8)), true);
+  assert.equal(isPixelDrag(pointerTravel(0, 14, 0)), false);
+  assert.equal(isPixelDrag(pointerTravel(0, 9, 10)), false);
+  assert.equal(isPixelDrag(pointerTravel(0, 15, 0)), true);
+  assert.equal(isPixelDrag(pointerTravel(0, 11, 11)), true);
 });
 
 test("a drag remains a drag if the pointer returns to the press position", () => {

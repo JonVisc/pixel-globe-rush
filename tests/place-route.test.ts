@@ -2,7 +2,7 @@ import assert from "node:assert/strict";
 import { test } from "node:test";
 import { NextRequest } from "next/server";
 import { GET } from "@/app/api/place/route";
-import { coordinateToCell } from "@/lib/pixel-grid";
+import { cellFromIndex, coordinateToCell } from "@/lib/pixel-grid";
 import type { PlaceInfo } from "@/lib/place-info";
 
 function request(query: string) {
@@ -65,6 +65,8 @@ test("the place route enriches land cells, reuses cached addresses, and falls ba
   process.env.NOMINATIM_REVERSE_URL = "https://geocoder.example.invalid/reverse";
   const water = await getPlace(0, -120);
   assert.equal(water.surface, "water");
+  const nearbyWater = cellFromIndex(1478, 388);
+  assert.equal((await getPlace(nearbyWater.lat, nearbyWater.lon)).surface, "water");
   assert.equal(fetchMock.mock.callCount(), 0);
 
   const point = { lat: 32.836, lon: -117.2 };
@@ -101,4 +103,11 @@ test("the place route enriches land cells, reuses cached addresses, and falls ba
   now += 90 * 86_400_000;
   assert.deepEqual(await getPlace(selected.lat, selected.lon), detail);
   assert.equal(fetchMock.mock.callCount(), 3);
+
+  const coastal = cellFromIndex(1481, 388);
+  responses.push(Response.json({ address: { city: "San Diego" } }));
+  const coastalPlace = await getPlace(coastal.lat, coastal.lon);
+  assert.equal(coastalPlace.surface, "land");
+  assert.equal(coastalPlace.locality, "San Diego");
+  assert.equal(fetchMock.mock.callCount(), 4);
 });

@@ -1,4 +1,4 @@
-export const CLICK_DRAG_THRESHOLD_PX = 10;
+export const CLICK_DRAG_THRESHOLD_PX = 14;
 
 export function pointerTravel(previous: number, dx: number, dy: number) {
   return Math.max(previous, Math.hypot(dx, dy));
