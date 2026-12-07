@@ -12,6 +12,8 @@ import { DRAFT_ACTIVITY_MINUTES } from "@/lib/drawing";
 import { findSignedInOwner, linkDrawingOwner } from "@/lib/drawing-owner";
 import { editOwnedPixelContent, getOwnedPixelSelection } from "@/lib/pixel-content-store";
 import { purchaseShareCode } from "@/lib/purchase-share";
+import { cancelCheckout, completeCheckout, recordPaymentReview, startCheckout } from "@/lib/checkout-store";
+import { simulatedPayments } from "@/lib/simulated-payments";
 
 test("drawing input rejects duplicate or invalid pixels and sorts the accepted selection", () => {
   assert.deepEqual(parseDrawingPixels([[2, "#FF8B38"], [1, "#123456"]]), [[1, "#123456"], [2, "#ff8b38"]]);
@@ -50,6 +52,111 @@ async function isolatedDatabase(t: TestContext) {
 async function migrateOwners(pool: Pool) {
   await pool.query(await readFile(new URL("../db/migrations/002-durable-owners.sql", import.meta.url), "utf8"));
 }
+
+async function migrateCheckout(pool: Pool) {
+  for (const name of ["003-pixel-content.sql", "004-simulated-checkout.sql"]) {
+    await pool.query(await readFile(new URL(`../db/migrations/${name}`, import.meta.url), "utf8"));
+  }
+}
+
+test("simulated checkouts compete at capture with one charge, no partial claims, and a preserved losing draft", {
+  skip: !testDatabase && "Set TEST_DATABASE_URL to exercise a real PostgreSQL database"
+}, async (t) => {
+  const pool = await isolatedDatabase(t);
+  await migrateOwners(pool);
+  await migrateCheckout(pool);
+  const provider = simulatedPayments(pool);
+  const first = { owner: randomUUID() };
+  const second = { owner: randomUUID() };
+  const pixel = 389 * COLUMNS + 1490;
+  const selected = [selection(pixel, pixel + 1), selection(pixel + 1, pixel + 2)];
+  await saveDraft(pool, first.owner, selected[0], 0);
+  await saveDraft(pool, second.owner, selected[1], 0);
+  const a = await startCheckout(pool, provider, first, randomUUID(), 1);
+  const b = await startCheckout(pool, provider, second, randomUUID(), 1);
+  assert.equal((await pool.query("SELECT count(*)::int AS count FROM pixel_claims")).rows[0].count, 0);
+  assert.deepEqual(await startCheckout(pool, provider, first, a.id, 1), a);
+  await assert.rejects(completeCheckout(pool, provider, second, a.id), hasCode("checkout_not_found"));
+
+  const results = await Promise.all([
+    completeCheckout(pool, provider, first, a.id), completeCheckout(pool, provider, second, b.id)
+  ]);
+  const winner = results.findIndex(({ status }) => status === "succeeded");
+  assert(winner >= 0);
+  const loser = 1 - winner;
+  assert.equal(results[loser].failure, "unavailable_pixels");
+  assert.deepEqual((await getDraft(pool, [first, second][winner].owner)).pixels, []);
+  assert.deepEqual((await getDraft(pool, [first, second][loser].owner)).pixels, selected[loser]);
+  assert.deepEqual((await listConfirmedPixels(pool, -1)).pixels, selected[winner]);
+  assert.deepEqual((await pool.query("SELECT state, count(*)::int AS count FROM simulated_payments GROUP BY state ORDER BY state")).rows,
+    [{ state: "cancelled", count: 1 }, { state: "captured", count: 1 }]);
+  assert.equal((await completeCheckout(pool, provider, [first, second][winner], results[winner].id)).status, "succeeded");
+  assert.equal((await getDraft(pool, [first, second][winner].owner)).revision, 2);
+});
+
+test("simulated checkout reconciles interruption, declines, and edits without publishing unverified claims", {
+  skip: !testDatabase && "Set TEST_DATABASE_URL to exercise a real PostgreSQL database"
+}, async (t) => {
+  const pool = await isolatedDatabase(t);
+  await migrateOwners(pool);
+  const legacy = { owner: randomUUID() };
+  const old = await holdDrawing(pool, legacy.owner, selection(1050), 0);
+  assert(old.drawing);
+  await confirmDrawing(pool, old.drawing.id, "legacy-confirmed", 100);
+  await migrateCheckout(pool);
+  const provider = simulatedPayments(pool);
+  const buyer = { owner: randomUUID() };
+  const other = { owner: randomUUID() };
+  const pixel = 389 * COLUMNS + 1490;
+  const original = selection(pixel, pixel + 1);
+  await saveDraft(pool, buyer.owner, original, 0);
+
+  const cancellation = await startCheckout(pool, provider, buyer, randomUUID(), 1);
+  await provider.authorize(cancellation);
+  assert.equal((await cancelCheckout(pool, provider, buyer, cancellation.id)).status, "cancelled");
+  assert.equal((await provider.read(cancellation))?.state, "cancelled");
+  const stale = await startCheckout(pool, provider, buyer, randomUUID(), 1);
+  const update = await saveDraft(pool, buyer.owner, original, 1);
+  assert.equal((await completeCheckout(pool, provider, buyer, stale.id)).failure, "stale_draft");
+  assert.deepEqual((await getDraft(pool, buyer.owner)).pixels, original);
+
+  const decline = await startCheckout(pool, provider, buyer, randomUUID(), update.revision);
+  assert.equal((await completeCheckout(pool, simulatedPayments(pool, "declined"), buyer, decline.id)).status, "declined");
+  assert.deepEqual((await getDraft(pool, buyer.owner)).pixels, original);
+  assert.deepEqual((await listConfirmedPixels(pool, -1)).pixels, selection(1050));
+
+  const interrupted = await startCheckout(pool, provider, buyer, randomUUID(), update.revision);
+  assert.equal((await completeCheckout(pool, simulatedPayments(pool, "interrupted_before_capture"), buyer, interrupted.id)).status, "capture_pending");
+  assert.equal((await provider.read(interrupted))?.state, "authorized");
+  assert.equal((await getDraft(pool, buyer.owner)).drawing?.state, "securing");
+  assert.equal(await getSharedPurchase(pool, interrupted.drawingId), null);
+  await assert.rejects(cancelCheckout(pool, provider, buyer, interrupted.id), hasCode("checkout_securing"));
+  await assert.rejects(saveDraft(pool, buyer.owner, [], update.revision), hasCode("checkout_securing"));
+  await saveDraft(pool, other.owner, selection(pixel), 0);
+  const overlap = await startCheckout(pool, provider, other, randomUUID(), 1);
+  assert.equal((await completeCheckout(pool, provider, other, overlap.id)).failure, "unavailable_pixels");
+
+  assert.equal((await completeCheckout(pool, simulatedPayments(pool, "interrupted_after_capture"), buyer, interrupted.id)).status, "capture_pending");
+  assert.equal((await provider.read(interrupted))?.state, "captured");
+  assert.deepEqual((await listConfirmedPixels(pool, -1)).pixels, selection(1050));
+  await assert.rejects(completeCheckout(pool, {
+    ...provider,
+    async read(order) {
+      const payment = await provider.read(order);
+      return payment ? { ...payment, amountCents: payment.amountCents + 1 } : null;
+    }
+  }, buyer, interrupted.id), hasCode("payment_mismatch"));
+  assert.equal(await getSharedPurchase(pool, interrupted.drawingId), null);
+  assert.equal((await completeCheckout(pool, simulatedPayments(pool), buyer, interrupted.id)).status, "succeeded");
+  assert.deepEqual((await listConfirmedPixels(pool, -1)).pixels, selection(1050, pixel, pixel + 1));
+
+  assert.equal(await recordPaymentReview(pool, provider, interrupted.id, "refund-1", "refund_review"), true);
+  assert.equal(await recordPaymentReview(pool, provider, interrupted.id, "refund-1", "refund_review"), false);
+  assert.equal(await recordPaymentReview(pool, provider, interrupted.id, "dispute-2", "dispute_review"), true);
+  assert.equal((await getDraft(pool, buyer.owner)).drawing?.state, "confirmed");
+  assert.equal(await getSharedPurchase(pool, interrupted.drawingId).then((purchase) => purchase?.pixels.length), 2);
+  await assert.rejects(holdDrawing(pool, other.owner, selection(pixel), 1), hasCode("unavailable_pixels"));
+});
 
 test("PostgreSQL drafts, competing reservations, expiry, and paid locks are transactional", {
   skip: !testDatabase && "Set TEST_DATABASE_URL to exercise a real PostgreSQL database"

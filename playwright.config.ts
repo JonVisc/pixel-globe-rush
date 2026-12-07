@@ -1,6 +1,7 @@
 import { defineConfig } from "@playwright/test";
 
 const baseURL = "http://127.0.0.1:3210";
+const checkoutDatabase = process.env.TEST_CHECKOUT_DATABASE_URL ?? "";
 
 export default defineConfig({
   testDir: "./tests/browser",
@@ -15,13 +16,14 @@ export default defineConfig({
     command: "npm run dev -- --hostname 127.0.0.1 --port 3210",
     url: baseURL,
     env: {
-      DATABASE_URL: "",
+      DATABASE_URL: checkoutDatabase,
       CLERK_SECRET_KEY: "",
       GEOCODING_CONTACT: "",
       NEXT_TELEMETRY_DISABLED: "1",
       NEXT_PUBLIC_CLERK_PUBLISHABLE_KEY: "",
       NODE_ENV: "development",
-      PIXEL_DRAWING_MOCK: "1",
+      PIXEL_DRAWING_MOCK: checkoutDatabase ? "0" : "1",
+      PIXEL_SIMULATED_CHECKOUT: checkoutDatabase ? "1" : "0",
       SITE_URL: "https://pixel-globe-rush.example",
       VERCEL_ENV: ""
     }

@@ -7,6 +7,7 @@ import { purchaseShareCode } from "@/lib/purchase-share";
 import { formatDollarAmount, formatPixelPrice } from "@/lib/pixel-paint";
 import type { Drawing } from "@/lib/drawing";
 import type { BrushSize, PaintedPixels } from "@/lib/pixel-paint";
+import type { Simulation } from "@/lib/simulated-payments";
 import { BuyerSignInButton } from "@/components/BuyerAccount";
 
 export type PaintTool = "brush" | "eraser" | "move";
@@ -121,6 +122,7 @@ type ReviewProps = {
   prepareSignIn?: () => Promise<boolean>;
   mock: boolean;
   confirmMock: () => void;
+  simulation?: (action: "POST" | "PATCH" | "DELETE", id?: string, scenario?: Simulation) => void;
   painted: PaintedPixels;
   drawing: Drawing | null;
   ready: boolean;
@@ -132,14 +134,19 @@ type ReviewProps = {
   close: () => void;
 };
 
-export function DrawingReview({ mock, confirmMock, painted, drawing, ready, busy, hasOverlap, problem, startMockCheckout, release, close, prepareSignIn }: ReviewProps) {
+export function DrawingReview({ mock, confirmMock, simulation, painted, drawing, ready, busy, hasOverlap, problem, startMockCheckout, release, close, prepareSignIn }: ReviewProps) {
   const dialog = useRef<HTMLDialogElement>(null);
   const [now, setNow] = useState(Date.now);
+  const [scenario, setScenario] = useState<Simulation>("success");
   const held = drawing?.state === "held";
   const confirmed = drawing?.state === "confirmed" && painted.size === 0;
-  const count = held || confirmed ? drawing.count : painted.size;
-  const total = held || confirmed ? formatDollarAmount(drawing.amountCents) : formatPixelPrice(count);
-  const seconds = held ? Math.max(0, Math.ceil((Date.parse(drawing.expiresAt) - now) / 1000)) : 0;
+  const checkout = drawing?.state === "checkout";
+  const securing = drawing?.state === "securing";
+  const activeSimulation = checkout || securing;
+  const frozen = held || confirmed || activeSimulation;
+  const count = frozen ? drawing.count : painted.size;
+  const total = frozen ? formatDollarAmount(drawing.amountCents) : formatPixelPrice(count);
+  const seconds = held && drawing.expiresAt ? Math.max(0, Math.ceil((Date.parse(drawing.expiresAt) - now) / 1000)) : 0;
   const colors = new Map<string, number>();
   for (const color of painted.values()) colors.set(color, (colors.get(color) ?? 0) + 1);
 
@@ -157,10 +164,11 @@ export function DrawingReview({ mock, confirmMock, painted, drawing, ready, busy
   return (
     <dialog className="drawing-review" ref={dialog} aria-labelledby="drawing-title" onCancel={close}>
       <div className="drawing-review-header">
-        <h2 id="drawing-title">{confirmed ? "Drawing confirmed" : held ? (mock ? "Mock checkout ready" : "Previous reservation") : "Review drawing"}</h2>
+        <h2 id="drawing-title">{confirmed ? "Drawing confirmed" : held ? (mock ? "Mock checkout ready" : "Previous reservation") :
+          activeSimulation ? "Simulated checkout" : "Review drawing"}</h2>
         <button type="button" className="panel-close" onClick={close} aria-label="Close drawing review">×</button>
       </div>
-      {colors.size > 0 && (
+      {colors.size > 0 && !activeSimulation && (
         <ul className="drawing-colors" aria-label="Pixels by color">
           {[...colors].map(([color, count]) => (
             <li key={color}>
@@ -172,15 +180,26 @@ export function DrawingReview({ mock, confirmMock, painted, drawing, ready, busy
         </ul>
       )}
       <div className="drawing-total">
-        <span>{count.toLocaleString("en-US")} {count === 1 ? "pixel" : "pixels"}{held || confirmed ? "" : " at $1.00 each"}</span>
+        <span>{count.toLocaleString("en-US")} {count === 1 ? "pixel" : "pixels"}{frozen ? "" : " at $1.00 each"}</span>
         <strong>{total} USD</strong>
       </div>
       {mock && <p className="paint-note">Mock mode. No payment will be charged.</p>}
+      {simulation && <p className="paint-note">Simulated payment. No money will be charged.</p>}
       {problem && <p className="paint-note" role="alert">{problem}</p>}
       {hasOverlap && <DraftOverlapNotice />}
       {confirmed && <p className="paint-note">{mock ? "The colors are locked for this mock session." : "Payment was confirmed and the colors are permanently locked."}</p>}
       {confirmed && <CopyPurchaseLink key={drawing.id} code={purchaseShareCode(drawing.id)} />}
-      {!mock && !confirmed && <p className="paint-note">Online checkout is still in development.</p>}
+      {!mock && !simulation && !confirmed && <p className="paint-note">Online checkout is still in development.</p>}
+      {securing && <p className="paint-note">The selected pixels are being secured. Check the payment status to continue.</p>}
+      {simulation && checkout && <label className="simulation-outcome">
+        Simulated outcome
+        <select value={scenario} onChange={(event) => setScenario(event.target.value as Simulation)} disabled={busy}>
+          <option value="success">Successful payment</option>
+          <option value="declined">Declined payment</option>
+          <option value="interrupted_before_capture">Interruption before capture</option>
+          <option value="interrupted_after_capture">Interruption after capture</option>
+        </select>
+      </label>}
       {!confirmed && <nav className="policy-links paint-note" aria-label="Draft policies">
         <Link href="/purchase-terms" target="_blank" rel="noopener noreferrer">Draft purchase terms</Link>
         <Link href="/content-policy" target="_blank" rel="noopener noreferrer">Draft content policy</Link>
@@ -199,8 +218,15 @@ export function DrawingReview({ mock, confirmMock, painted, drawing, ready, busy
         {ready && !held && !confirmed && mock && (
           <button type="button" className="paint-primary" onClick={startMockCheckout} disabled={busy || !count}>Start mock checkout</button>
         )}
-        {ready && !held && !confirmed && prepareSignIn && count > 0 && <BuyerSignInButton prepare={prepareSignIn} />}
-        <button type="button" className="panel-dismiss" onClick={close}>{confirmed || held ? "Close" : "Keep painting"}</button>
+        {ready && simulation && !prepareSignIn && !frozen && count > 0 && (
+          <button type="button" className="paint-primary" disabled={busy} onClick={() => simulation("POST")}>Start simulated checkout</button>
+        )}
+        {simulation && activeSimulation && <button type="button" className="paint-primary" disabled={busy} onClick={() => simulation("PATCH", drawing.id, securing ? "success" : scenario)}>
+          {securing ? "Check simulated payment" : "Simulate payment"}
+        </button>}
+        {simulation && checkout && <button type="button" className="panel-dismiss" disabled={busy} onClick={() => simulation("DELETE", drawing.id)}>Cancel simulated checkout</button>}
+        {ready && !frozen && prepareSignIn && count > 0 && <BuyerSignInButton prepare={prepareSignIn} />}
+        <button type="button" className="panel-dismiss" onClick={close}>{frozen ? "Close" : "Keep painting"}</button>
       </div>
     </dialog>
   );

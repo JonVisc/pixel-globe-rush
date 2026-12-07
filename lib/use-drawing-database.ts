@@ -1,9 +1,15 @@
 import { useCallback, useEffect, useRef, useState } from "react";
 import type { DraftState, Drawing, PixelEntry } from "@/lib/drawing";
 import type { PaintedPixels } from "@/lib/pixel-paint";
+import type { Simulation } from "@/lib/simulated-payments";
 
 type DatabaseStatus = "loading" | "offline" | "ready" | "failed";
 type DraftReply = DraftState | { enabled: false } | { enabled: true; linkRequired: true };
+const checkoutProblems: Record<string, string> = {
+  unavailable_pixels: "Another buyer secured some of these pixels. No payment was captured and your draft is saved.",
+  stale_draft: "The draft changed during checkout. Your edits are saved. Review it again to continue.",
+  payment_declined: "The simulated payment was declined. Your draft is saved."
+};
 
 async function request<T>(path: string, method = "GET", body?: unknown, signal?: AbortSignal): Promise<T> {
   const response = await fetch(path, {
@@ -25,6 +31,7 @@ export function useDrawingDatabase(
 ) {
   const [status, setStatus] = useState<DatabaseStatus>("loading");
   const [mock, setMock] = useState(false);
+  const [simulatedCheckout, setSimulatedCheckout] = useState(false);
   const [requireSignIn, setRequireSignIn] = useState(false);
   const [signedIn, setSignedIn] = useState(false);
   const [drawing, setDrawing] = useState<Drawing | null>(null);
@@ -41,6 +48,7 @@ export function useDrawingDatabase(
   const saving = useRef(false);
   const saveFailed = useRef(false);
   const lockedRequest = useRef(0);
+  const checkoutRequestId = useRef<string | undefined>(undefined);
 
   const accept = useCallback((draft: DraftState) => {
     revision.current = draft.revision;
@@ -113,6 +121,7 @@ export function useDrawingDatabase(
       if (draft.mock) loadMockDraft();
       if (draft.account) selectAccountStorage(draft.account.publicId, linking);
       setMock(Boolean(draft.mock));
+      setSimulatedCheckout(Boolean(draft.simulatedCheckout));
       setRequireSignIn(Boolean(draft.requireSignIn));
       setSignedIn(Boolean(draft.account));
       ready.current = true;
@@ -226,8 +235,39 @@ export function useDrawingDatabase(
     });
   }, [accept, localPixels, refreshLocked, restore]);
 
+  const changeCheckout = useCallback((action: "POST" | "PATCH" | "DELETE", id?: string, scenario?: Simulation) => {
+    setBusy(true);
+    setProblem("");
+    writing.current = writing.current.then(async () => {
+      try {
+        if (action === "POST" && saveFailed.current) throw new Error("Save your draft before checking out.");
+        const payload = action === "POST" ? { id: checkoutRequestId.current ??= crypto.randomUUID(), revision: revision.current } : { id, scenario };
+        const result = await request<{ draft: DraftState; failure?: string }>("/api/drawing/simulated-checkout", action, payload);
+        checkoutRequestId.current = undefined;
+        accept(result.draft);
+        if (result.draft.drawing?.state === "confirmed") restore(result.draft.pixels);
+        if (result.failure) setProblem(checkoutProblems[result.failure] ?? "");
+      } catch (error) {
+        setProblem(error instanceof Error ? error.message : "The checkout could not be updated.");
+        // The request may have committed before the connection closed.
+        try {
+          const latest = await request<DraftReply>("/api/drawing");
+          if (latest.enabled && !("linkRequired" in latest) && latest.drawing) {
+            accept(latest);
+            if (latest.drawing.state === "confirmed") restore(latest.pixels);
+          }
+        } catch {
+          // Keep the current drawing visible for a retry.
+        }
+      } finally {
+        void refreshLocked();
+        setBusy(false);
+      }
+    });
+  }, [accept, refreshLocked, restore]);
+
   return {
-    status, mock, requireSignIn, signedIn, drawing, locked, ownershipLoaded, busy, problem, save, flush, changeHold,
+    status, mock, simulatedCheckout, requireSignIn, signedIn, drawing, locked, ownershipLoaded, busy, problem, save, flush, changeHold, changeCheckout,
     hasOverlap: watchOverlap && overlap
   };
 }

@@ -56,6 +56,12 @@ Vercel runs those migrations before each build using the target environment’s 
 
 An HTTP-only browser cookie identifies each anonymous draft. Previous reservations still expire automatically and can be released from the drawing review. With no database configured, the app still supports browser-only painting and price previews.
 
+### PostgreSQL simulated checkout
+
+Point `DATABASE_URL` at a separate test database and run `npm run db:migrate`. Set `PIXEL_SIMULATED_CHECKOUT=1` for `npm run dev` and leave `PIXEL_DRAWING_MOCK` disabled. Choose **Checkout**, then **Start simulated checkout**. Try a successful or declined payment, or interrupt capture. After an interruption, reopen the review and choose **Check simulated payment** to resume the same attempt. This mode runs only in development and uses its own simulated payment ledger.
+
+Run the browser scenario with `TEST_CHECKOUT_DATABASE_URL` set to an empty, migrated test database and `npm run test:browser -- --workers=1 simulated-checkout.spec.ts`.
+
 ### Buyer sign-in
 
 Configure email sign-in in a Clerk application and set `NEXT_PUBLIC_CLERK_PUBLISHABLE_KEY` and `CLERK_SECRET_KEY` in `.env.local`. With both keys configured, buyers can paint anonymously and sign in from the drawing review to save their draft to their account. An existing account combines compatible browser and account drafts. If their colors conflict or a previous reservation is active, the app keeps both drafts and asks the buyer to resolve the conflict.

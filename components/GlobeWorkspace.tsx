@@ -65,11 +65,11 @@ export default function GlobeWorkspace({ sharedPixels, origin }: { sharedPixels?
     paintMode, previewEligibility: view === "globe" && selected !== null
   });
   const { database, input, undo, redo } = draft;
-  const editBlocked = database.status === "loading" || database.busy || database.drawing?.state === "held";
+  const editBlocked = database.status === "loading" || database.busy || database.drawing?.state === "held" || database.drawing?.state === "securing";
   const activePaintTool = temporaryMove ? "move" : paintTool;
   const paintInput = paintMode && !editBlocked &&
     (activePaintTool === "eraser" || (activePaintTool === "brush" && draft.brushReady)) ? input : undefined;
-  const draftNote = database.drawing?.state === "held" ?
+  const draftNote = database.drawing?.state === "securing" ? "Open checkout to check the simulated payment status." : database.drawing?.state === "held" ?
     (database.mock ? "Mock checkout is open. Cancel it in the review to edit your draft." : "Release your previous reservation in the review to edit your draft.") :
     database.drawing?.state === "confirmed" && !draft.painted.size ? "Drawing confirmed. Your colors are locked." : database.problem || draft.eligibilityNote;
   const paintNote = database.mock ? (draftNote ? "Mock mode · " + draftNote : "Mock mode") : draftNote;
@@ -472,7 +472,7 @@ export default function GlobeWorkspace({ sharedPixels, origin }: { sharedPixels?
             <PaintTools tool={activePaintTool} setTool={changePaintTool} size={brushSize} setSize={setBrushSize}
               color={paintColor} setColor={setPaintColor} count={draft.painted.size} canUndo={draft.canUndo}
               undo={undo} canRedo={draft.canRedo} redo={redo} storageError={draft.storageError} onReview={() => setReviewing(true)}
-              canReview={draft.painted.size > 0 || database.drawing?.state === "confirmed"} editBlocked={editBlocked} note={paintNote}
+              canReview={draft.painted.size > 0 || database.drawing?.state === "confirmed" || database.drawing?.state === "securing" || database.drawing?.state === "checkout"} editBlocked={editBlocked} note={paintNote}
               hasOverlap={database.hasOverlap && !reviewing} onClear={draft.clearSelection}
               onExit={() => {
                 changePaintMode(false);
@@ -484,6 +484,10 @@ export default function GlobeWorkspace({ sharedPixels, origin }: { sharedPixels?
           <DrawingReview painted={draft.painted} drawing={database.drawing} ready={database.status === "ready"}
             prepareSignIn={database.requireSignIn ? draft.prepareSignIn : undefined}
             busy={database.busy} problem={database.problem} startMockCheckout={draft.startMockCheckout} release={draft.releaseHold}
+            simulation={database.simulatedCheckout ? (action, id, scenario) => {
+              input.end();
+              database.changeCheckout(action, id, scenario);
+            } : undefined}
             hasOverlap={database.hasOverlap}
             mock={database.mock} confirmMock={draft.confirmMock}
             close={() => setReviewing(false)} />

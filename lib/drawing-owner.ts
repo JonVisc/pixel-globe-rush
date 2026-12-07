@@ -51,7 +51,7 @@ export function linkDrawingOwner(pool: Pool, subject: string, guestId: string | 
 
     const { rows: [activeHold] } = await client.query(
       `SELECT 1 FROM pixel_drawings WHERE owner_id = ANY($1::uuid[])
-       AND state = 'held' AND expires_at > clock_timestamp() LIMIT 1`, [[guest, account.id]]);
+       AND ((state = 'held' AND expires_at > clock_timestamp()) OR state IN ('checkout', 'securing')) LIMIT 1`, [[guest, account.id]]);
     if (activeHold) {
       throw new DrawingError(409, "active_link_hold", "A drawing is on hold. Finish or release it before combining drafts.");
     }

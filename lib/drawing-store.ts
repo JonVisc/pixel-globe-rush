@@ -10,7 +10,7 @@ type DraftRow = { pixels: PixelEntry[]; revision: number };
 type DrawingRow = {
   id: string;
   state: Drawing["state"];
-  expires_at: Date;
+  expires_at: Date | null;
   amount_cents: number;
   pixels: PixelEntry[];
   payment_reference: string | null;
@@ -38,7 +38,7 @@ const DRAWING_COLUMNS = `id, expires_at, amount_cents, pixels, payment_reference
   CASE WHEN state = 'held' AND expires_at <= clock_timestamp() THEN 'expired' ELSE state END AS state`;
 
 function describeDrawing(row: DrawingRow): Drawing {
-  return { id: row.id, state: row.state, expiresAt: row.expires_at.toISOString(), amountCents: row.amount_cents, count: row.pixels.length };
+  return { id: row.id, state: row.state, expiresAt: row.expires_at?.toISOString() ?? null, amountCents: row.amount_cents, count: row.pixels.length };
 }
 
 async function readLatest(database: Database, owner: string) {
@@ -48,13 +48,13 @@ async function readLatest(database: Database, owner: string) {
   return rows[0];
 }
 
-async function lockDraft(client: PoolClient, owner: string) {
+export async function lockDraft(client: PoolClient, owner: string) {
   await client.query("INSERT INTO pixel_drafts (owner_id) VALUES ($1) ON CONFLICT DO NOTHING", [owner]);
   const { rows } = await client.query<DraftRow>("SELECT pixels, revision FROM pixel_drafts WHERE owner_id = $1 FOR UPDATE", [owner]);
   return rows[0];
 }
 
-async function authorizeWrite(client: PoolClient, owner: string, subject?: string) {
+export async function authorizeWrite(client: PoolClient, owner: string, subject?: string) {
   if (!subject) await client.query("INSERT INTO owners (id) VALUES ($1) ON CONFLICT DO NOTHING", [owner]);
   const { rows: [record] } = await client.query<{ auth_subject: string | null }>(
     "SELECT auth_subject FROM owners WHERE id = $1 FOR UPDATE", [owner]);
@@ -63,7 +63,7 @@ async function authorizeWrite(client: PoolClient, owner: string, subject?: strin
   }
 }
 
-async function writeDraft(client: PoolClient, owner: string, pixels: PixelEntry[]) {
+export async function writeDraft(client: PoolClient, owner: string, pixels: PixelEntry[]) {
   const { rows } = await client.query<DraftRow>(
     `UPDATE pixel_drafts SET pixels = $2::jsonb, revision = revision + 1, updated_at = clock_timestamp()
      WHERE owner_id = $1 RETURNING pixels, revision`, [owner, JSON.stringify(pixels)]);
@@ -129,6 +129,7 @@ export function saveDraft(pool: Pool, owner: string, pixels: PixelEntry[], revis
     expectRevision(draft, revision);
     const latest = await readLatest(client, owner);
     if (latest?.state === "held") throw activeHoldError();
+    if (latest?.state === "securing") throw new DrawingError(409, "checkout_securing", "Wait for payment to finish before editing the draft.");
     return { enabled: true, ...await writeDraft(client, owner, pixels), drawing: latest ? describeDrawing(latest) : null };
   });
 }

@@ -39,7 +39,7 @@ export function createMockDrawingStore(now = Date.now) {
   }));
 
   function isHeld(drawing: Drawing) {
-    return drawing.state === "held" && Date.parse(drawing.expiresAt) > now();
+    return drawing.state === "held" && drawing.expiresAt !== null && Date.parse(drawing.expiresAt) > now();
   }
 
   function getDraft(owner: string): DraftState {

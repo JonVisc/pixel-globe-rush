@@ -1,6 +1,6 @@
 # Pixel Globe Rush implementation plan
 
-**Schema status** — The Step 3 ownership and Step 4 pixel content changes are approved. Payment migrations follow their implementation steps.
+**Schema status** — The Step 3 ownership, Step 4 pixel content, and Step 12 simulated checkout changes are approved. Production payment and moderation changes follow their implementation steps.
 
 Step 6 uses a compact encoding of the existing drawing UUID as the share code. The public lookup reads published claims from confirmed drawings using the existing drawing-to-claims relationship.
 
@@ -67,6 +67,12 @@ Backfill stable owners from existing draft owner IDs and preserve confirmed clai
 | 8. Enable live checkout | Enable live payments after staging purchase, policy enforcement, and recovery checks. | Verify purchase through public display and confirm that checkout can be disabled while existing purchases remain visible. |
 
 The table is in execution order and preserves the existing checkpoint numbers. Steps 7 and 8 are the final two checkpoints. Use the mobile and purchase-policy checks as sign-off for public launch.
+
+### Step 12 simulated payments
+
+Migration `004` extends drawings with `checkout` and `securing` states and stores a frozen draft revision and currency. Each simulated checkout has one payment attempt. Its UUID is the request key for authorization and capture. The provider simulator records outcomes in a separate PostgreSQL ledger, so a restarted checkout can reconcile a captured payment before publishing. A securing claim uses an infinite expiry, which keeps it unavailable and unpublished without a timer. Existing finite and null expiries retain their legacy meanings.
+
+Run the simulator only against a separate development database. Checkout endpoints and controls require an explicit opt-in and are disabled in production. The event table records simulated refund or dispute review events and deduplicates them by provider and event ID. Paid claims stay locked. Signed Stripe webhooks, automated reconciliation, and terms acceptance remain later checkpoints.
 
 ### Step 9 first pass and hosted preview
 

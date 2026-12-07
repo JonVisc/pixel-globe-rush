@@ -8,8 +8,8 @@ export const CONFIRMED_PAGE_SIZE = 5000;
 export type PixelEntry = [index: number, color: string];
 export type Drawing = {
   id: string;
-  state: "held" | "released" | "expired" | "confirmed";
-  expiresAt: string;
+  state: "held" | "released" | "expired" | "confirmed" | "checkout" | "securing";
+  expiresAt: string | null;
   amountCents: number;
   count: number;
 };
@@ -17,6 +17,7 @@ export type Drawing = {
 export type DraftState = {
   enabled: true;
   mock?: true;
+  simulatedCheckout?: true;
   requireSignIn?: true;
   account?: { publicId: string };
   pixels: PixelEntry[];
