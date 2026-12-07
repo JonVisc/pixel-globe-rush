@@ -26,6 +26,7 @@ Run `npx playwright install chromium` once, then `npm run test:browser` for the 
 - **Equal-area map** · Use the scroll wheel or zoom buttons to show individual cells, and drag to pan at higher zoom. Select **World view** to reset the map. With the map focused, use the arrow keys to move one cell at a time.
 - Switch views to carry the selection with you. The information panel shows the cell immediately and fills in geographic context as it becomes available.
 - The home globe opens over the visitor’s approximate country when available. The server uses Vercel’s country hint or the region in the browser’s language preferences.
+- Use the search field in the map’s upper-right corner to find a city or town. Add a state or country to narrow the matches, then choose a result to frame and highlight its approximate area in either view.
 
 ## Paint pixels
 
@@ -82,5 +83,6 @@ One million land-equivalent cells is an area estimate based on approximately 149
 ## Location data
 
 - World geometry and the offline country and nearby-city lookups use [Natural Earth](https://www.naturalearthdata.com/about/terms-of-use/) 1:110m land, admin-0 countries, and populated places.
+- City and town search uses [GeoNames](https://www.geonames.org/export/) data under [CC BY 4.0](https://creativecommons.org/licenses/by/4.0/). The bundled snapshot converts `cities500.zip` and `admin1CodesASCII.txt` into a smaller search file, with rounded coordinates and subdivision records. To rebuild it, download both files from the [GeoNames data directory](https://download.geonames.org/export/dump/) and run `python3 scripts/build-place-search-data.py path/to/downloads` from the repository root.
 - Reverse geocoding looks up the cell center and shows the neighborhood, city, and region when those details are available. A cell can cover several neighborhoods. If geocoding is unavailable, the atlas shows the country and nearby populated place from its bundled data when available.
 - To enable [Nominatim reverse geocoding](https://nominatim.org/release-docs/latest/api/Reverse/), copy `.env.example` to `.env.local` and set `GEOCODING_CONTACT` to your email or website. Set `NOMINATIM_REVERSE_URL` to your provider’s reverse endpoint for hosted or self-hosted service. The default public endpoint is subject to the [OpenStreetMap usage policy](https://operations.osmfoundation.org/policies/nominatim/). The route caches successful results and limits requests within each server process.

@@ -4,7 +4,7 @@ import type { loadLand } from "@/lib/land";
 import { pixelRgb, WATER_TINT } from "@/lib/pixel-paint";
 import type { PaintedPixels } from "@/lib/pixel-paint";
 import { COLUMNS, ROWS, wrapUnit } from "@/lib/pixel-grid";
-import { CONTENT_GROUP_COLOR, OWNER_GROUP_COLOR } from "@/lib/pixel-content";
+import { CONTENT_GROUP_COLOR, OWNER_GROUP_COLOR, SEARCH_AREA_COLOR } from "@/lib/pixel-content";
 import type { PixelHighlights } from "@/lib/pixel-content";
 
 type Direction = { x: number; y: number; z: number };
@@ -148,8 +148,9 @@ export function createGlobeSurface(land: Land) {
           if (group > 0.0) {
             vec3 groupColor = group > 0.75
               ? vec3(${pixelRgb(CONTENT_GROUP_COLOR).join(".0, ")}.0) / 255.0
-              : vec3(${pixelRgb(OWNER_GROUP_COLOR).join(".0, ")}.0) / 255.0;
-            outgoingLight = mix(outgoingLight, sRGBTransferEOTF(vec4(groupColor, 1.0)).rgb, mix(0.07, 0.82, border));
+              : group > 0.375 ? vec3(${pixelRgb(OWNER_GROUP_COLOR).join(".0, ")}.0) / 255.0
+              : vec3(${pixelRgb(SEARCH_AREA_COLOR).join(".0, ")}.0) / 255.0;
+            outgoingLight = mix(outgoingLight, sRGBTransferEOTF(vec4(groupColor, 1.0)).rgb, mix(group < 0.375 ? 0.0 : 0.07, 0.82, border));
           }
         }
         float highlight = all(equal(floor(cell), selectedCell)) ? mix(hasGroups ? 0.0 : 0.26, 0.95, border) : 0.0;
@@ -177,9 +178,10 @@ export function createGlobeSurface(land: Land) {
       hasPaint.value = pixels.size > 0;
     },
     highlight(groups?: PixelHighlights) {
-      hasGroups.value = Boolean(groups?.matching.length || groups?.other.length);
+      hasGroups.value = Boolean(groups?.matching.length || groups?.other.length || groups?.search?.length);
       if (!groups) return;
       highlightBytes.fill(0);
+      for (const index of groups.search ?? []) highlightBytes[index] = 64;
       for (const index of groups.other) highlightBytes[index] = 128;
       for (const index of groups.matching) highlightBytes[index] = 255;
       highlightMap.needsUpdate = true;

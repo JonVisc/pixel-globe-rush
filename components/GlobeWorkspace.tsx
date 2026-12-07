@@ -7,6 +7,7 @@ import type { PointerEvent } from "react";
 import EqualAreaMap from "@/components/EqualAreaMap";
 import CopyPurchaseLink from "@/components/CopyPurchaseLink";
 import PixelContentEditor from "@/components/PixelContentEditor";
+import PlaceSearch from "@/components/PlaceSearch";
 import { BuyerAccountMenu } from "@/components/BuyerAccount";
 import PaintTools, { DrawingReview } from "@/components/PaintTools";
 import type { PaintTool } from "@/components/PaintTools";
@@ -22,8 +23,10 @@ import { usePaintDraft } from "@/lib/use-paint-draft";
 import { MAX_DRAWING_PIXELS } from "@/lib/drawing";
 import type { PixelEntry } from "@/lib/drawing";
 import type { OwnedPixelSelection } from "@/lib/pixel-content";
-import { MAX_SHARED_GLOBE_ANGLE, purchaseFrame } from "@/lib/purchase-share";
+import { MAX_FRAMED_GLOBE_ANGLE, framePixelArea } from "@/lib/pixel-area";
 import type { GlobeOrigin } from "@/lib/globe-origin";
+import { nearbyPlacePixels } from "@/lib/place-search";
+import type { PlaceSearchResult } from "@/lib/place-search";
 
 const PixelGlobe = dynamic(() => import("@/components/PixelGlobe"), {
   ssr: false,
@@ -42,6 +45,7 @@ function isEditingField(target: EventTarget | null) {
 export default function GlobeWorkspace({ sharedPixels, origin }: { sharedPixels?: PixelEntry[]; origin?: GlobeOrigin }) {
   const [view, setView] = useState<View>("globe");
   const [selected, setSelected] = useState<PixelCell | null>(null);
+  const [searchedPlace, setSearchedPlace] = useState<PlaceSearchResult | null>(null);
   const [dismissedPaintPrompt, setDismissedPaintPrompt] = useState<string | null>(null);
   const [lookup, setLookup] = useState<Lookup | null>(null);
   const [offset, setOffset] = useState(CENTER);
@@ -70,7 +74,7 @@ export default function GlobeWorkspace({ sharedPixels, origin }: { sharedPixels?
   const paintNote = database.mock ? (draftNote ? "Mock mode · " + draftNote : "Mock mode") : draftNote;
   const paintToggle = useRef<HTMLButtonElement>(null);
   const workspace = useRef<HTMLElement>(null);
-  const panel = useRef<HTMLElement>(null);
+  const panel = useRef<HTMLDivElement>(null);
   const currentOffset = useRef(CENTER);
   const targetOffset = useRef(CENTER);
   const { start: animateOffset } = useCameraTransition();
@@ -85,16 +89,26 @@ export default function GlobeWorkspace({ sharedPixels, origin }: { sharedPixels?
   const purchase = useMemo(() => {
     if (!sharedPixels) return undefined;
     const indices = sharedPixels.map(([index]) => index);
-    return { indices, frame: purchaseFrame(indices) };
+    return { indices, frame: framePixelArea(indices) };
   }, [sharedPixels]);
+  const searchArea = useMemo(() => {
+    if (!searchedPlace) return undefined;
+    const indices = nearbyPlacePixels(searchedPlace);
+    return { indices, frame: framePixelArea(indices) };
+  }, [searchedPlace]);
+  const focusArea = searchArea ?? purchase;
   const visiblePaint = useMemo(() => sharedPixels ? new Map([...draft.visiblePaint, ...sharedPixels]) : draft.visiblePaint,
     [draft.visiblePaint, sharedPixels]);
   const editingHere = contentEdit && contentEdit.anchor === selectedIndex && ownedSelection?.canEdit ? contentEdit : null;
   const highlights = useMemo(() => {
-    if (!editingHere) return purchase ? { matching: purchase.indices, other: [] } : ownedSelection ?? undefined;
+    const search = searchArea?.indices;
+    if (!editingHere) {
+      const owned = purchase ? { matching: purchase.indices, other: [] } : ownedSelection;
+      return search ? { matching: owned?.matching ?? [], other: owned?.other ?? [], search } : owned ?? undefined;
+    }
     const chosen = new Set(editingHere.indices);
-    return { matching: editingHere.indices, other: [...ownedIndices].filter((index) => !chosen.has(index)) };
-  }, [editingHere, ownedIndices, ownedSelection, purchase]);
+    return { matching: editingHere.indices, other: [...ownedIndices].filter((index) => !chosen.has(index)), search };
+  }, [editingHere, ownedIndices, ownedSelection, purchase, searchArea]);
   const showPaintPrompt = view === "globe" && !paintMode && !reviewing && !editBlocked &&
     selectedId !== dismissedPaintPrompt && selectedIndex !== undefined && draft.eligible?.[selectedIndex] === 1 &&
     (database.ownershipLoaded || database.status === "offline") && !database.locked.has(selectedIndex);
@@ -220,7 +234,7 @@ export default function GlobeWorkspace({ sharedPixels, origin }: { sharedPixels?
     if (process.env.NODE_ENV === "production") return;
     const stage = event.currentTarget.getBoundingClientRect();
     const target = event.target instanceof Element ? event.target : null;
-    const control = target?.closest(".info-panel, .map-tools, .map-credits, .paint-tools, .paint-prompt");
+    const control = target?.closest(".workspace-sidebar, .map-tools, .map-credits, .paint-tools, .paint-prompt");
     logPixelInteraction(view, "pointer released", {
       pointerId: event.pointerId,
       time: event.timeStamp,
@@ -258,9 +272,9 @@ export default function GlobeWorkspace({ sharedPixels, origin }: { sharedPixels?
       if (!stage || !details) return;
       const viewBounds = stage.getBoundingClientRect();
       const panelBounds = details.getBoundingClientRect();
-      const bottomDocked = Math.abs(panelBounds.left - viewBounds.left - (viewBounds.right - panelBounds.right)) < 1;
-      const x = bottomDocked ? 0 : (panelBounds.left - viewBounds.right) / 2;
-      const y = bottomDocked ? (panelBounds.top - viewBounds.bottom) / 2 : 0;
+      const acrossWorkspace = Math.abs(panelBounds.left - viewBounds.left - (viewBounds.right - panelBounds.right)) < 1;
+      const x = acrossWorkspace ? 0 : (panelBounds.left - viewBounds.right) / 2;
+      const y = acrossWorkspace ? (panelBounds.bottom - viewBounds.top) / 2 : 0;
       moveOffset(x, y);
     }
 
@@ -319,6 +333,7 @@ export default function GlobeWorkspace({ sharedPixels, origin }: { sharedPixels?
             setReviewing(false);
             setView("globe");
             setSelected(null);
+            setSearchedPlace(null);
             setContentEdit(null);
             setLookup(null);
             setResetCount((count) => count + 1);
@@ -345,9 +360,106 @@ export default function GlobeWorkspace({ sharedPixels, origin }: { sharedPixels?
       <section className="workspace" ref={workspace} tabIndex={-1} aria-label="Explore Earth" onPointerUpCapture={logPointerRelease}>
         {view === "globe" ? (
           <PixelGlobe key={resetCount} onSelect={select} selected={selected} offset={offset} painted={visiblePaint}
-            highlights={highlights} paintInput={paintInput} purchase={purchase} origin={origin} />
+            highlights={highlights} paintInput={paintInput} focusArea={focusArea} origin={origin} />
         ) : <EqualAreaMap onSelect={select} selected={selected} offset={offset} painted={visiblePaint}
-          highlights={highlights} paintInput={paintInput} purchaseFrame={purchase?.frame.map} />}
+          highlights={highlights} paintInput={paintInput} areaFrame={focusArea?.frame.map} />}
+
+        <div className="workspace-sidebar" ref={panel}>
+          <PlaceSearch onChoose={(place) => {
+            input.end();
+            setSelected(null);
+            setContentEdit(null);
+            setSearchedPlace({ ...place });
+            workspace.current?.focus({ preventScroll: true });
+          }} />
+          {searchedPlace && <div className="place-search-area">
+            <span role="status">Approximate area · {searchedPlace.label}</span>
+            <button type="button" className="panel-close" aria-label="Clear search highlight" onClick={() => setSearchedPlace(null)}>×</button>
+          </div>}
+          {!paintMode && selected && (
+            <aside className="info-panel" aria-label="Location information">
+              <div className="panel-topline">
+                <span>LOCATION</span>
+                <button type="button" className="panel-close" onClick={() => {
+                  setContentEdit(null);
+                  setSelected(null);
+                }} aria-label="Close location details">×</button>
+              </div>
+              <div className="place-details">
+                <h2 aria-live="polite">{title}</h2>
+                {place?.displayName && place.displayName !== title && <p className="place-subtitle">{place.displayName}</p>}
+                <div className="stat-grid">
+                  <div><span className="stat-label">LATITUDE</span><strong>{selected.lat.toFixed(4)}°</strong></div>
+                  <div><span className="stat-label">LONGITUDE</span><strong>{selected.lon.toFixed(4)}°</strong></div>
+                </div>
+                <div className="detail-row"><span>PIXEL ID</span><strong>{selected.id}</strong></div>
+                {selectedIsOwned && (
+                  <div className="detail-row"><span>PAINT STATUS</span><strong>Owned</strong></div>
+                )}
+                <div className="detail-row"><span>AREA</span><strong>{CELL_AREA_KM2.toFixed(1)} km²</strong></div>
+                {contentResult?.failed && <p className="summary">Pixel content is temporarily unavailable.</p>}
+                {ownedSelection && (
+                  <section className="pixel-content" aria-label="Pixel content">
+                    <ul className="pixel-highlight-key" aria-label="Highlights">
+                      <li className="matching-pixels">{editingHere ? "Pixels selected for editing" :
+                        purchase ? "Shared purchase" : ownedSelection.content ? "Pixels with matching content" : "Selected pixel"}</li>
+                      {!!highlights?.other.length && <li className="other-owner-pixels">Other pixels by this owner</li>}
+                    </ul>
+                    {editingHere ? (
+                      <PixelContentEditor selection={ownedSelection} indices={editingHere.indices}
+                        onChoose={(indices) => setContentEdit({ ...editingHere, indices })}
+                        onCancel={() => setContentEdit(null)}
+                        onSaved={() => {
+                          setContentEdit((current) => current?.anchor === editingHere.anchor ? null : current);
+                          setContentRevision((revision) => revision + 1);
+                        }} />
+                    ) : (
+                      <>
+                        {!!ownedSelection.content?.statement && <p className="pixel-statement">{ownedSelection.content.statement}</p>}
+                        {!!ownedSelection.content?.websiteUrl && (
+                          <a className="pixel-website" href={ownedSelection.content.websiteUrl} target="_blank" rel="noopener noreferrer">
+                            {ownedSelection.content.websiteUrl} ↗
+                          </a>
+                        )}
+                        {ownedSelection.canEdit && selectedIndex !== undefined && (
+                          <div className="pixel-content-actions">
+                            <button type="button" onClick={() => setContentEdit({ anchor: selectedIndex, indices: [selectedIndex] })}>
+                              {ownedSelection.content ? "Edit content" : "Add content"}
+                            </button>
+                          </div>
+                        )}
+                        {ownedSelection.shareCode && <CopyPurchaseLink key={ownedSelection.shareCode} code={ownedSelection.shareCode} />}
+                      </>
+                    )}
+                  </section>
+                )}
+                {!complete && <p className="summary" role="status">Looking up this pixel…</p>}
+                {result?.error && <p className="summary" role="status">Location details are temporarily unavailable.</p>}
+                {place?.surface === "land" && (
+                  <>
+                    <div className="detail-row"><span>COUNTRY</span><strong>{place.country || "—"}</strong></div>
+                    <div className="detail-row"><span>REGION</span><strong>{place.region || "—"}</strong></div>
+                    <div className="detail-row">
+                      <span>{place.locality || !place.nearby ? "LOCALITY" : "NEARBY PLACE"}</span>
+                      <strong>{place.locality || place.nearby || "—"}</strong>
+                    </div>
+                  </>
+                )}
+                {place?.surface === "water" && (
+                  <p className="summary">The center of this pixel falls outside the land shown in the atlas’s global coastline data.</p>
+                )}
+                <div className="place-links">
+                  {wikipedia && (
+                    <a href={wikipedia.href}
+                      target="_blank" rel="noreferrer">Find {wikipedia.name} on Wikipedia ↗</a>
+                  )}
+                  <a href={`https://www.openstreetmap.org/?mlat=${selected.lat}&mlon=${selected.lon}#map=10/${selected.lat}/${selected.lon}`}
+                    target="_blank" rel="noreferrer">Open this pixel on OpenStreetMap ↗</a>
+                </div>
+              </div>
+            </aside>
+          )}
+        </div>
 
         {paintMode && (
           <>
@@ -390,101 +502,18 @@ export default function GlobeWorkspace({ sharedPixels, origin }: { sharedPixels?
           </dialog>
         )}
 
-        {!paintMode && !selected && <p className="globe-hint">
+        {!paintMode && !selected && !searchedPlace && <p className="globe-hint">
           {purchase ? `Shared purchase · ${purchase.indices.length.toLocaleString("en-US")} ${purchase.indices.length === 1 ? "pixel" : "pixels"}${
-            view === "globe" && purchase.frame.globe.angle > MAX_SHARED_GLOBE_ANGLE ? " · Use the equal-area map to see every pixel" : ""}` :
+            view === "globe" && purchase.frame.globe.angle > MAX_FRAMED_GLOBE_ANGLE ? " · Use the equal-area map to see every pixel" : ""}` :
             view === "globe" ? "Drag to rotate · Scroll or pinch to zoom · Select a pixel" : "Drag to pan · Scroll to zoom · Select a pixel"}
         </p>}
-
-        {!paintMode && selected && (
-          <aside className="info-panel" ref={panel} aria-label="Location information">
-            <div className="panel-topline">
-              <span>LOCATION</span>
-              <button type="button" className="panel-close" onClick={() => {
-                setContentEdit(null);
-                setSelected(null);
-              }} aria-label="Close location details">×</button>
-            </div>
-            <div className="place-details">
-              <h2 aria-live="polite">{title}</h2>
-              {place?.displayName && place.displayName !== title && <p className="place-subtitle">{place.displayName}</p>}
-              <div className="stat-grid">
-                <div><span className="stat-label">LATITUDE</span><strong>{selected.lat.toFixed(4)}°</strong></div>
-                <div><span className="stat-label">LONGITUDE</span><strong>{selected.lon.toFixed(4)}°</strong></div>
-              </div>
-              <div className="detail-row"><span>PIXEL ID</span><strong>{selected.id}</strong></div>
-              {selectedIsOwned && (
-                <div className="detail-row"><span>PAINT STATUS</span><strong>Owned</strong></div>
-              )}
-              <div className="detail-row"><span>AREA</span><strong>{CELL_AREA_KM2.toFixed(1)} km²</strong></div>
-              {contentResult?.failed && <p className="summary">Pixel content is temporarily unavailable.</p>}
-              {ownedSelection && (
-                <section className="pixel-content" aria-label="Pixel content">
-                  <ul className="pixel-highlight-key" aria-label="Highlights">
-                    <li className="matching-pixels">{editingHere ? "Pixels selected for editing" :
-                      purchase ? "Shared purchase" : ownedSelection.content ? "Pixels with matching content" : "Selected pixel"}</li>
-                    {!!highlights?.other.length && <li className="other-owner-pixels">Other pixels by this owner</li>}
-                  </ul>
-                  {editingHere ? (
-                    <PixelContentEditor selection={ownedSelection} indices={editingHere.indices}
-                      onChoose={(indices) => setContentEdit({ ...editingHere, indices })}
-                      onCancel={() => setContentEdit(null)}
-                      onSaved={() => {
-                        setContentEdit((current) => current?.anchor === editingHere.anchor ? null : current);
-                        setContentRevision((revision) => revision + 1);
-                      }} />
-                  ) : (
-                    <>
-                      {!!ownedSelection.content?.statement && <p className="pixel-statement">{ownedSelection.content.statement}</p>}
-                      {!!ownedSelection.content?.websiteUrl && (
-                        <a className="pixel-website" href={ownedSelection.content.websiteUrl} target="_blank" rel="noopener noreferrer">
-                          {ownedSelection.content.websiteUrl} ↗
-                        </a>
-                      )}
-                      {ownedSelection.canEdit && selectedIndex !== undefined && (
-                        <div className="pixel-content-actions">
-                          <button type="button" onClick={() => setContentEdit({ anchor: selectedIndex, indices: [selectedIndex] })}>
-                            {ownedSelection.content ? "Edit content" : "Add content"}
-                          </button>
-                        </div>
-                      )}
-                      {ownedSelection.shareCode && <CopyPurchaseLink key={ownedSelection.shareCode} code={ownedSelection.shareCode} />}
-                    </>
-                  )}
-                </section>
-              )}
-              {!complete && <p className="summary" role="status">Looking up this pixel…</p>}
-              {result?.error && <p className="summary" role="status">Location details are temporarily unavailable.</p>}
-              {place?.surface === "land" && (
-                <>
-                  <div className="detail-row"><span>COUNTRY</span><strong>{place.country || "—"}</strong></div>
-                  <div className="detail-row"><span>REGION</span><strong>{place.region || "—"}</strong></div>
-                  <div className="detail-row">
-                    <span>{place.locality || !place.nearby ? "LOCALITY" : "NEARBY PLACE"}</span>
-                    <strong>{place.locality || place.nearby || "—"}</strong>
-                  </div>
-                </>
-              )}
-              {place?.surface === "water" && (
-                <p className="summary">The center of this pixel falls outside the land shown in the atlas’s global coastline data.</p>
-              )}
-              <div className="place-links">
-                {wikipedia && (
-                  <a href={wikipedia.href}
-                    target="_blank" rel="noreferrer">Find {wikipedia.name} on Wikipedia ↗</a>
-                )}
-                <a href={`https://www.openstreetmap.org/?mlat=${selected.lat}&mlon=${selected.lon}#map=10/${selected.lat}/${selected.lon}`}
-                  target="_blank" rel="noreferrer">Open this pixel on OpenStreetMap ↗</a>
-              </div>
-            </div>
-          </aside>
-        )}
 
         <details className="map-credits">
           <summary>Data credits</summary>
           <div>
             <p>{CELL_AREA_KM2.toFixed(1)} km² per pixel · About {(LAND_EQUIVALENT_CELLS / 1_000_000).toFixed(1)} million pixels by land area</p>
             <a href="https://www.naturalearthdata.com/" target="_blank" rel="noreferrer">Natural Earth</a>
+            <a href="https://www.geonames.org/" target="_blank" rel="noreferrer">GeoNames</a>
             <a href="https://www.openstreetmap.org/copyright" target="_blank" rel="noreferrer">© OpenStreetMap contributors</a>
           </div>
         </details>

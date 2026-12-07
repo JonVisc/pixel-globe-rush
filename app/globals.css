@@ -52,7 +52,8 @@ button { font: inherit; color: inherit; }
 .workspace > .globe-loading { position: absolute; inset: 50% 0 auto; }
 .globe-hint, .panel-topline, .stat-label, .detail-row > span { font: 10px var(--mono); letter-spacing: .08em; }
 .globe-hint { position: absolute; inset: auto var(--view-inset) var(--view-inset); width: fit-content; margin: 0 auto; padding: 8px 12px; pointer-events: none; color: var(--muted); text-align: center; background: #091321e8; border: 1px solid var(--line); border-radius: 6px; }
-.info-panel { position: absolute; z-index: 2; top: var(--view-inset); right: var(--view-inset); width: min(350px, 45%); max-height: calc(100% - 2 * var(--view-inset)); display: flex; flex-direction: column; border: 1px solid var(--line); border-radius: 12px; background: #0c1726f5; box-shadow: 0 12px 36px #01050b80; }
+.workspace-sidebar { position: absolute; z-index: 2; top: var(--view-inset); right: var(--view-inset); width: min(350px, 45%); max-height: calc(100% - 2 * var(--view-inset)); display: flex; flex-direction: column; border: 1px solid var(--line); border-radius: 12px; background: #0c1726f5; box-shadow: 0 12px 36px #01050b80; }
+.info-panel { display: flex; flex-direction: column; min-height: 0; border-top: 1px solid var(--line); }
 .panel-topline { display: flex; flex: none; justify-content: space-between; align-items: center; min-height: 54px; padding: 0 15px 0 20px; color: var(--cyan); border-bottom: 1px solid var(--line); }
 .panel-close { display: grid; place-items: center; width: 32px; height: 32px; padding: 0; border: 1px solid var(--line); border-radius: 6px; background: #142437; color: var(--text); font: 22px/1 var(--sans); cursor: pointer; }
 .panel-close:hover { background: #1c3550; }
@@ -93,9 +94,12 @@ button { font: inherit; color: inherit; }
 .map-credits a { display: block; padding: 3px 0; color: var(--cyan); }
 @media (max-width: 640px) {
   .workspace { --view-inset: 12px; }
-  .info-panel { inset: auto var(--view-inset) var(--view-inset); width: auto; height: min(43%, 340px); }
-  .map-credits { inset: var(--view-inset) var(--view-inset) auto auto; }
-  .map-credits > div { inset: calc(100% + 6px) 0 auto auto; }
+  .workspace-sidebar { inset-inline: var(--view-inset); width: auto; max-height: min(53%, 385px); }
+  .map-tools { top: calc(var(--view-inset) + 64px); }
+  .workspace:has(.place-search-area) .map-tools { top: calc(var(--view-inset) + 120px); }
+  .workspace:has(.info-panel) .map-tools { top: auto; bottom: var(--bottom-inset, var(--view-inset)); }
+  .map-credits { inset: auto var(--view-inset) var(--bottom-inset, var(--view-inset)) auto; }
+  .map-credits > div { inset: auto 0 calc(100% + 6px) auto; }
 }
 @media (max-width: 400px) {
   .topbar { padding-inline: 12px; }
@@ -104,6 +108,15 @@ button { font: inherit; color: inherit; }
 }
 
 .topbar-tools { display: flex; align-items: center; gap: clamp(5px, 1vw, 12px); }
+.place-search button {
+  cursor: pointer; padding: 7px 9px; border: 1px solid var(--line); border-radius: 5px; background: #142437; font-size: 12px;
+}
+.place-search { flex: none; padding: 8px; }
+.place-search form { display: flex; gap: 6px; }
+.place-search input { flex: 1; min-width: 0; padding: 8px; border: 1px solid var(--line); border-radius: 5px; background: #08111e; color: var(--text); font: 16px var(--sans); }
+.place-search ul { display: grid; gap: 4px; padding: 0; margin: 8px 0 0; max-height: 28dvh; overflow: auto; list-style: none; }
+.place-search li button { width: 100%; text-align: left; }
+.place-search-area { display: flex; flex: none; align-items: center; justify-content: space-between; gap: 8px; padding: 4px 8px 8px; color: #e697ef; font-size: 12px; }
 .paint-toggle, .paint-tools button, .drawing-review .paint-primary {
   cursor: pointer; padding: 7px 11px; border: 1px solid var(--line); border-radius: 5px;
   background: #142437; color: var(--text); font-size: 12px; white-space: nowrap;
@@ -116,13 +129,16 @@ button { font: inherit; color: inherit; }
 .globe-wrap.is-painting canvas, .map-canvas.is-painting { cursor: crosshair !important; }
 
 .paint-mode-banner {
-  position: absolute; z-index: 2; inset: var(--view-inset) var(--view-inset) auto;
+  position: absolute; z-index: 2; inset: var(--view-inset) calc(min(350px, 45%) + 2 * var(--view-inset)) auto var(--view-inset);
   width: fit-content; margin: 0 auto; padding: 8px 14px; border-radius: 6px;
   background: #ffda63; color: #231900; box-shadow: 0 4px 14px #01050b66;
   font-size: 13px; font-weight: 800; text-align: center; pointer-events: none;
 }
 @media (max-width: 640px) {
-  .paint-mode-banner { top: calc(var(--view-inset) + 42px); }
+  .workspace { --paint-banner-gap: 64px; }
+  .workspace:has(.map-tools) { --paint-banner-gap: 116px; }
+  .paint-mode-banner { right: var(--view-inset); top: calc(var(--view-inset) + var(--paint-banner-gap)); }
+  .workspace:has(.place-search-area) .paint-mode-banner { top: calc(var(--view-inset) + var(--paint-banner-gap) + 56px); }
 }
 
 .paint-tools {
@@ -178,7 +194,7 @@ button { font: inherit; color: inherit; }
 }
 .paint-prompt h2 { margin-bottom: 4px; font-size: 18px; }
 @media (max-width: 640px) {
-  .paint-prompt { inset: auto var(--view-inset) calc(min(43%, 340px) + 2 * var(--view-inset)); }
+  .paint-prompt { inset: auto var(--view-inset) var(--bottom-inset, var(--view-inset)); }
 }
 
 @media (max-width: 430px) {
@@ -212,11 +228,12 @@ button { font: inherit; color: inherit; }
   }
   .topbar-tools { flex-wrap: wrap; max-width: 100%; }
   .workspace { --bottom-inset: max(var(--view-inset), env(safe-area-inset-bottom)); }
-  .globe-hint, .info-panel, .paint-tools { bottom: var(--bottom-inset); }
+  .globe-hint, .paint-tools { bottom: var(--bottom-inset); }
   .map-tools button, .topbar-tools button, .paint-tools button, .drawing-review button, .pixel-content-actions button, .purchase-link button {
     min-height: 44px; min-width: 44px;
   }
   .about-link { min-height: 44px; min-width: 44px; }
+  .place-search button, .place-search-area button { min-height: 44px; min-width: 44px; }
   .paint-tools {
     max-height: 47%; overflow-y: auto; overscroll-behavior: contain;
     left: max(var(--view-inset), env(safe-area-inset-left));
@@ -233,5 +250,4 @@ button { font: inherit; color: inherit; }
 
 @media (max-width: 390px) {
   .topbar-tools { width: 100%; justify-content: space-between; }
-  .paint-mode-banner { top: calc(var(--view-inset) + 54px); }
 }

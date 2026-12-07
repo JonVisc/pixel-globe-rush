@@ -6,6 +6,7 @@ test.use({ viewport: { width: 375, height: 667 }, isMobile: true, hasTouch: true
 test("a phone-sized map supports pinch zoom, touch painting, undo, and drawing review", async ({ page, context }) => {
   await page.goto("/");
   await page.getByRole("button", { name: "Equal-area map" }).tap();
+  await expect(page.getByRole("searchbox", { name: "City or town" })).toBeVisible();
   const map = page.locator(".map-canvas");
   const bounds = await map.boundingBox();
   if (!bounds) throw new Error("The map canvas has no bounds.");
@@ -23,6 +24,10 @@ test("a phone-sized map supports pinch zoom, touch painting, undo, and drawing r
 
   await page.getByRole("button", { name: "World view" }).tap();
   await selectMapCell(page, 1494, 389);
+  const search = page.getByRole("search", { name: "City and town search" });
+  const details = page.getByRole("complementary", { name: "Location information" });
+  const [searchBox, detailsBox] = await Promise.all([search.boundingBox(), details.boundingBox()]);
+  expect(searchBox && detailsBox && searchBox.y + searchBox.height < detailsBox.y).toBe(true);
   for (let scale = 1; scale < 128; scale *= 2) await page.getByRole("button", { name: "Zoom in" }).tap();
   await page.getByRole("button", { name: "Paint", exact: true }).tap();
   await expect(map).toHaveClass(/is-painting/);

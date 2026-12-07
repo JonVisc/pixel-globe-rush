@@ -8,11 +8,11 @@ import { cellFromIndex, COLUMNS, project, projectedToCell, ROWS, WORLD_WIDTH_KM,
 import type { PixelCell } from "@/lib/pixel-grid";
 import { isPixelDrag, pointerTravel } from "@/lib/pixel-gesture";
 import { logPixelInteraction } from "@/lib/pixel-logging";
-import { CONTENT_GROUP_COLOR, OWNER_GROUP_COLOR } from "@/lib/pixel-content";
+import { CONTENT_GROUP_COLOR, OWNER_GROUP_COLOR, SEARCH_AREA_COLOR } from "@/lib/pixel-content";
 import type { PixelHighlights } from "@/lib/pixel-content";
 import { waterPaintColor } from "@/lib/pixel-paint";
 import type { PaintedPixels, PaintInput } from "@/lib/pixel-paint";
-import type { PurchaseFrame } from "@/lib/purchase-share";
+import type { PixelAreaFrame } from "@/lib/pixel-area";
 
 type Props = {
   selected: PixelCell | null;
@@ -21,7 +21,7 @@ type Props = {
   painted: PaintedPixels;
   highlights?: PixelHighlights;
   paintInput?: PaintInput;
-  purchaseFrame?: PurchaseFrame["map"];
+  areaFrame?: PixelAreaFrame["map"];
 };
 type View = { x: number; y: number; zoom: number };
 const WORLD_VIEW: View = { x: 0.5, y: 0.5, zoom: 1 };
@@ -37,7 +37,7 @@ function clampY(y: number) {
   return Math.max(0, Math.min(1, y));
 }
 
-export default function EqualAreaMap({ selected, onSelect, offset, painted, highlights, paintInput, purchaseFrame }: Props) {
+export default function EqualAreaMap({ selected, onSelect, offset, painted, highlights, paintInput, areaFrame }: Props) {
   const canvas = useRef<HTMLCanvasElement>(null);
   const redraw = useRef<(() => void) | null>(null);
   const [view, setView] = useState(() => selected ? { ...WORLD_VIEW, x: project(selected.lat, selected.lon).x } : WORLD_VIEW);
@@ -52,8 +52,9 @@ export default function EqualAreaMap({ selected, onSelect, offset, painted, high
 
   useLayoutEffect(() => {
     const element = canvas.current;
-    if (!element || !purchaseFrame) return;
-    const { x, y, width, height } = purchaseFrame;
+    if (!element || !areaFrame) return;
+    stopCamera();
+    const { x, y, width, height } = areaFrame;
     function fit(viewportWidth: number, viewportHeight: number) {
       if (!viewportWidth || !viewportHeight) return;
       const { worldWidth, worldHeight } = worldSize(viewportWidth, viewportHeight, 1);
@@ -65,7 +66,7 @@ export default function EqualAreaMap({ selected, onSelect, offset, painted, high
     const bounds = element.getBoundingClientRect();
     fit(bounds.width, bounds.height);
     return () => observer.disconnect();
-  }, [purchaseFrame]);
+  }, [areaFrame, stopCamera]);
 
   useEffect(() => {
     let active = true;
@@ -167,6 +168,7 @@ export default function EqualAreaMap({ selected, onSelect, offset, painted, high
     const dy = worldHeight / ROWS;
     if (highlights) {
       const groups = [
+        { indices: highlights.search ?? [], color: SEARCH_AREA_COLOR },
         { indices: highlights.other, color: OWNER_GROUP_COLOR },
         { indices: highlights.matching, color: CONTENT_GROUP_COLOR }
       ];
