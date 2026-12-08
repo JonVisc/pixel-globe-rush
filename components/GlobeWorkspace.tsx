@@ -29,6 +29,7 @@ import { MAX_FRAMED_GLOBE_ANGLE, framePixelArea } from "@/lib/pixel-area";
 import type { GlobeOrigin } from "@/lib/globe-origin";
 import { nearbyPlacePixels } from "@/lib/place-search";
 import type { PlaceSearchResult } from "@/lib/place-search";
+import { atlanticWordmark } from "@/lib/atlantic-wordmark";
 
 const PixelGlobe = dynamic(() => import("@/components/PixelGlobe"), {
   ssr: false,
@@ -99,7 +100,7 @@ export default function GlobeWorkspace({ sharedPixels, origin }: { sharedPixels?
     return { indices, frame: framePixelArea(indices) };
   }, [searchedPlace]);
   const focusArea = searchArea ?? purchase;
-  const visiblePaint = useMemo(() => sharedPixels ? new Map([...draft.visiblePaint, ...sharedPixels]) : draft.visiblePaint,
+  const visiblePaint = useMemo(() => new Map([...atlanticWordmark, ...draft.visiblePaint, ...(sharedPixels ?? [])]),
     [draft.visiblePaint, sharedPixels]);
   const editingHere = contentEdit && contentEdit.anchor === selectedIndex && ownedSelection?.canEdit ? contentEdit : null;
   const highlights = useMemo(() => {

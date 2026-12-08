@@ -24,3 +24,11 @@ test("the buyer account passes Clerk the server's publishable key without a clie
   assert.equal(provider.props.publishableKey, publishableKey);
   assert.equal(Object.hasOwn(provider.props, "secretKey"), false);
 });
+
+test("the buyer account keeps Clerk UI enabled for the signed-in user button", () => {
+  const provider = BuyerAccountProvider({ publishableKey: "pk_test_buyer_account_fixture", children: "Globe" });
+
+  assert.ok(isValidElement<{ prefetchUI?: boolean }>(provider));
+  assert.equal(provider.type, ClerkProvider);
+  assert.notEqual(provider.props.prefetchUI, false);
+});

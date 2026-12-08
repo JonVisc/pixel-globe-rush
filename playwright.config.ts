@@ -13,8 +13,9 @@ export default defineConfig({
     viewport: { width: 1000, height: 650 }
   },
   webServer: {
-    command: "npm run dev -- --hostname 127.0.0.1 --port 3210",
+    command: "node scripts/start-browser-test-server.mjs --hostname 127.0.0.1 --port 3210",
     url: baseURL,
+    gracefulShutdown: { signal: "SIGTERM", timeout: 5000 },
     env: {
       DATABASE_URL: checkoutDatabase,
       CLERK_SECRET_KEY: "",

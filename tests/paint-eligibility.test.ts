@@ -4,6 +4,7 @@ import type { Land } from "@/lib/land";
 import { createPaintEligibility } from "@/lib/paint-eligibility";
 import { coordinateToCell, COLUMNS, ROWS } from "@/lib/pixel-grid";
 import { loadServerPaintEligibility } from "@/lib/server-paint-eligibility";
+import { atlanticWordmark } from "@/lib/atlantic-wordmark";
 
 function point(column: number, row: number): [number, number] {
   return [column / COLUMNS * 360 - 180, Math.asin(1 - 2 * row / ROWS) * 180 / Math.PI];
@@ -59,4 +60,10 @@ test("the bundled coastlines distinguish inland, adjacent water, and open ocean"
   assert.equal(mask[inland.row * COLUMNS + inland.col], 1);
   assert.equal(mask[388 * COLUMNS + 1478], 1);
   assert.equal(mask[ocean.row * COLUMNS + ocean.col], 0);
+});
+
+test("the Atlantic wordmark occupies only water outside the purchasable grid", async () => {
+  const eligible = await loadServerPaintEligibility();
+  assert.ok(atlanticWordmark.size > 0);
+  for (const index of atlanticWordmark.keys()) assert.equal(eligible[index], 0, `Wordmark pixel ${index}`);
 });

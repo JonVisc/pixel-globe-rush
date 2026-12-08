@@ -127,7 +127,55 @@ Define launch day as the first day on the chosen domain after checkout, mobile r
 | Launch day and the following week | Post in mapping and indie-builder communities where promotion is allowed. Share the Why page with graphics and geography creators. | Use a short globe recording for the launch announcement, the Why page for the build story, and real `/s/` examples shared with the buyers’ permission. | Tagged visits, starts in Paint Mode, checkout completion, and shares by channel. |
 | Weeks two through four | Follow up with communities and creators that sent engaged visitors. Test a small paid campaign once an advertising budget is approved. | Use the best-performing creative, with tagged links to the homepage. Report the city-search-to-checkout funnel and verified purchases. | Cost per completed purchase and net contribution after processing fees and refunds. Expand spend only if the measured economics support it. |
 
-Use consistent `utm_source`, `utm_medium`, and `utm_campaign` values for outreach and advertising links. Canonical URLs should omit those parameters. Assign a launch owner to record outcomes and adjust the channel plan using the first week’s data.
+#### Launch campaign
+
+Lead with **What spot on Earth would you paint?** The initial audience is map and geography fans, local communities with a strong connection to a place, and indie builders interested in how the globe works. Exploring is free. Buying pixels lets people add a message or link, then share a view centered on their purchase. Use the pixel billboard inspiration and the equal-area grid as the build story.
+
+Record one 15–20 second demo with captions. Start with a city search, cut to painting a few pixels, then open a purchase link to show the globe centering on the design and displaying its message. Use a labeled demo or a real example shared with the buyer’s permission. Export a vertical cut for Reels and Shorts and a square or landscape cut for feed posts. Save a still of the painted area for groups that prefer images. Replace `[launch URL]` with the final domain before publishing. Use the homepage for discovery, `/why` for the build story, and a specific `/s/` link to show someone’s design.
+
+| When | Where | What to post |
+| --- | --- | --- |
+| 10–14 days before launch | Personal X and Bluesky accounts, plus direct outreach to a few geography creators and people who know the demo city | Show a search-and-paint clip and invite a small group to try the preview on their phones. Ask which step was unclear and which place they chose. |
+| Launch day | Personal X and Bluesky accounts, personal Facebook profile or project page | Post the short demo with the hometown question and a link to explore. Pin the main announcement on X. Leave time to reply and fix launch issues. |
+| Days 1–3 | [r/SideProject](https://old.reddit.com/r/SideProject/) and one relevant local Facebook group | Use a founder post and a specific feedback question on Reddit. For Facebook, feature the group’s city and use its self-promotion thread or ask an admin if permission is unclear. Check community rules on the day of posting. |
+| Days 3–7 | Instagram Reels, YouTube Shorts, and direct outreach to map creators or publications | Reuse the vertical demo. Pitch the equal-area globe or coastal edge cases to one or two people whose work fits the topic. A relevant first pitch is [The Map Room’s editorial tip inbox](https://www.maproomblog.com/contact/). |
+| Weeks 2–4 | The strongest organic channels, with Product Hunt as an optional second launch | Share the first real designs with permission or a short build update. For Product Hunt, use the working globe, the demo, and a maker comment written for that audience. If a paid budget is approved, test only the creative and channel that already brought engaged visitors. [Product Hunt launch guidance](https://help.producthunt.com/en/articles/17734384-5-how-to-promote-your-launch-and-what-to-avoid) |
+
+Skip a launch pitch on r/InternetIsBeautiful because its rules restrict stores and paid services. Treat geography communities as a place for a mapping discussion when local rules allow it. [r/InternetIsBeautiful rules](https://old.reddit.com/r/InternetIsBeautiful/about/rules/)
+
+#### Draft posts
+
+**Reddit · r/SideProject**
+
+> **I built a 3D globe you can paint, inspired by the Million Dollar Homepage**
+>
+> I wanted the spot you picked to mean something, so I put the pixels on Earth. You can search for a town, explore for free, and buy pixels to leave a short message or a link. Your share link takes people straight to what you painted.
+>
+> The fun part to build was making every pixel cover the same area, even near the poles. I’m curious how the painting feels on your phone. Did you find the place you wanted, and could you tell when a gesture would paint versus move the globe?
+>
+> [launch URL]
+
+**X · attach the demo**
+
+> I built Pixel Globe Rush, a 3D globe you can paint. Find your hometown, a favorite trail, or the city where your project started. Explore for free, or buy pixels to leave a message and share your spot. Where would you paint first? [launch URL]
+
+**Bluesky · attach the demo or a coastline close-up**
+
+> A pixel near the poles covers the same area as one at the equator. That was my starting point for Pixel Globe Rush, a 3D globe you can paint. What place would you pick? [launch URL]
+
+**Facebook · use a version tailored to the group’s city**
+
+> I made an interactive globe where people can paint places that mean something to them. Here’s what it looks like zoomed in on [city]. You can explore it for free. If you could leave a little marker anywhere around [city], where would it go? [launch URL]
+
+**Reels and Shorts · on-screen text**
+
+> What spot on Earth would you paint? → Find a place → Paint your design → Share your spot. Explore Pixel Globe Rush.
+
+#### Measurement
+
+Tag social links using a distinct `utm_source` per channel, `utm_medium=organic_social` or `paid_social`, `utm_campaign=launch`, and `utm_content` for the creative. For example, use `/?utm_source=bluesky&utm_medium=organic_social&utm_campaign=launch&utm_content=globe_demo`. Keep canonical URLs clean and use plain links where a community prefers them.
+
+Review referrers and page views in Vercel and reconcile confirmed orders with payment records. Paint starts, checkout starts, and share clicks require event instrumentation. Vercel’s dashboard availability for custom events and UTM reporting depends on the plan. Treat results as aggregate until purchase attribution is in place. Judge paid tests by cost per confirmed order against revenue after processing fees and refunds. [Vercel Web Analytics plan features](https://vercel.com/docs/analytics/limits-and-pricing)
 
 ### PostgreSQL index review
 
