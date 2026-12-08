@@ -8,7 +8,7 @@ const logo = [
   ".BLLLL..DDDB.",
   ".BLLL..DDDDB.",
   "BLLLL..DDDDDB",
-  "BLLL....ODDDB",
+  "BLLL....ADDDB",
   "B.LL.....ODDB",
   "B..L......DDB",
   "B..LL.....DDB",
@@ -17,8 +17,9 @@ const logo = [
   "..BB.....BB..",
   "....BBBBB...."
 ];
+const accentColor = "#ff6900";
 const logoColors: Record<string, string> = {
-  B: "#8dcbff", L: "#c6e6ff", D: "#4b85c9", O: "#ff9c66", ".": "#102744"
+  B: "#8dcbff", L: "#c6e6ff", D: "#4b85c9", O: accentColor, ".": "#102744"
 };
 
 const letters: Record<string, string[]> = {
@@ -50,18 +51,26 @@ function drawAtlanticWordmark(): PaintedPixels {
   const north = center.row - Math.floor(logo.length * rowsPerDot / 2);
   const pixels = new Map<number, string>();
 
-  function paintDot(x: number, y: number, color: string) {
-    const col = west + x * columnsPerDot;
-    const row = north + y * rowsPerDot;
-    for (let dy = 0; dy < rowsPerDot; dy++) {
-      for (let dx = 0; dx < columnsPerDot; dx++) pixels.set((row + dy) * COLUMNS + col + dx, color);
+  function paintBlock(col: number, row: number, width: number, height: number, color: string) {
+    for (let dy = 0; dy < height; dy++) {
+      for (let dx = 0; dx < width; dx++) pixels.set((row + dy) * COLUMNS + col + dx, color);
     }
+  }
+
+  function paintDot(x: number, y: number, color: string) {
+    paintBlock(west + x * columnsPerDot, north + y * rowsPerDot, columnsPerDot, rowsPerDot, color);
   }
 
   logo.forEach((line, y) => {
     const start = line.indexOf("B");
     const end = line.lastIndexOf("B");
-    for (let x = start; x <= end; x++) paintDot(x, y, logoColors[line[x]]);
+    for (let x = start; x <= end; x++) {
+      if (line[x] === "A") {
+        paintBlock(west + x * columnsPerDot - 1, north + y * rowsPerDot - 1, 5, 4, logoColors.O);
+      } else {
+        paintDot(x, y, logoColors[line[x]]);
+      }
+    }
   });
 
   let cursor = logo[0].length + iconGap;
@@ -82,3 +91,7 @@ function drawAtlanticWordmark(): PaintedPixels {
 }
 
 export const atlanticWordmark = drawAtlanticWordmark();
+
+export function isAtlanticAccent(index: number, color: string) {
+  return color === accentColor && atlanticWordmark.get(index) === accentColor;
+}

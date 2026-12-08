@@ -2,6 +2,7 @@ import { useCallback, useEffect, useRef, useState } from "react";
 import type { DraftState, Drawing, PixelEntry } from "@/lib/drawing";
 import type { PaintedPixels } from "@/lib/pixel-paint";
 import type { Simulation } from "@/lib/simulated-payments";
+import { loadPixelFeed } from "@/lib/pixel-feed";
 
 type DatabaseStatus = "loading" | "offline" | "ready" | "failed";
 type DraftReply = DraftState | { enabled: false } | { enabled: true; linkRequired: true };
@@ -37,6 +38,8 @@ export function useDrawingDatabase(
   const [drawing, setDrawing] = useState<Drawing | null>(null);
   const [locked, setLocked] = useState<PaintedPixels>(() => new Map());
   const [ownershipLoaded, setOwnershipLoaded] = useState(false);
+  const [ownershipFailed, setOwnershipFailed] = useState(false);
+  const [pixelOverview, setPixelOverview] = useState<Uint8Array>();
   const [draftRevision, setDraftRevision] = useState(0);
   const [overlap, setOverlap] = useState(false);
   const [busy, setBusy] = useState(false);
@@ -48,6 +51,7 @@ export function useDrawingDatabase(
   const saving = useRef(false);
   const saveFailed = useRef(false);
   const lockedRequest = useRef(0);
+  const pixelBands = useRef<Awaited<ReturnType<typeof loadPixelFeed>>["bands"]>([]);
   const checkoutRequestId = useRef<string | undefined>(undefined);
 
   const accept = useCallback((draft: DraftState) => {
@@ -57,21 +61,21 @@ export function useDrawingDatabase(
   }, []);
 
   const refreshLocked = useCallback(async (signal?: AbortSignal) => {
+    if (signal?.aborted) return;
     const generation = ++lockedRequest.current;
+    setOwnershipFailed(false);
     try {
-      const result = new Map<number, string>();
-      let next: number | null = -1;
-      while (next !== null) {
-        const page: { pixels: PixelEntry[]; next: number | null } = await request(`/api/pixels?after=${next}`, "GET", undefined, signal);
-        for (const [index, color] of page.pixels) result.set(index, color);
-        next = page.next;
-      }
+      const result = await loadPixelFeed(pixelBands.current, signal, pixelBands.current.length ? undefined : (overview) => {
+        if (!signal?.aborted && lockedRequest.current === generation) setPixelOverview(overview);
+      });
       if (!signal?.aborted && lockedRequest.current === generation) {
-        setLocked(result);
+        pixelBands.current = result.bands;
+        if (!result.unchanged) setLocked(result.pixels);
         setOwnershipLoaded(true);
+        setPixelOverview(undefined);
       }
     } catch {
-      // Keep the last known confirmed colors. Reserving still checks the live database.
+      if (!signal?.aborted && lockedRequest.current === generation) setOwnershipFailed(true);
     }
   }, []);
 
@@ -267,7 +271,8 @@ export function useDrawingDatabase(
   }, [accept, refreshLocked, restore]);
 
   return {
-    status, mock, simulatedCheckout, requireSignIn, signedIn, drawing, locked, ownershipLoaded, busy, problem, save, flush, changeHold, changeCheckout,
+    status, mock, simulatedCheckout, requireSignIn, signedIn, drawing, locked, ownershipLoaded, ownershipFailed, pixelOverview,
+    busy, problem, save, flush, changeHold, changeCheckout,
     hasOverlap: watchOverlap && overlap
   };
 }

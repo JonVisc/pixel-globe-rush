@@ -7,6 +7,7 @@ import { buyerAuthEnabled } from "@/lib/buyer-auth";
 import { databasePool } from "@/lib/postgres";
 import { simulatedCheckoutEnabled, simulatedPayments } from "@/lib/simulated-payments";
 import type { Simulation } from "@/lib/simulated-payments";
+import { invalidatePurchasedPixels } from "@/lib/pixel-feed-cache";
 
 export const runtime = "nodejs";
 
@@ -39,6 +40,7 @@ async function checkout(request: NextRequest, action: "start" | "complete" | "ca
     const attemptId = await checkoutAttemptId(pool, provider, buyer, id);
     const result = action === "complete" ? await completeCheckout(pool, provider, buyer, attemptId) :
       await cancelCheckout(pool, provider, buyer, attemptId);
+    if (result.status === "succeeded") invalidatePurchasedPixels();
     return drawingReply({ draft: await getDraft(pool, session.owner, subject), failure: result.failure }, session.cookie);
   } catch (error) {
     return drawingFailure(error);

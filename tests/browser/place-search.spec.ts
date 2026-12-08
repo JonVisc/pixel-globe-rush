@@ -1,25 +1,35 @@
 import { expect, test } from "@playwright/test";
 import { COLUMNS } from "@/lib/pixel-grid";
+import { SEARCH_AREA_COLOR } from "@/lib/pixel-content";
 
 test("city search frames both views and leaves the paint draft available", async ({ page }) => {
   const draft = await (await page.request.get("/api/drawing")).json();
   const pixels = [[389 * COLUMNS + 1493, "#63c9f4"]];
   const saved = await page.request.put("/api/drawing", { data: { pixels, revision: draft.revision } });
   expect(saved.ok()).toBe(true);
-  await page.addInitScript(() => {
-    const strokeRect = CanvasRenderingContext2D.prototype.strokeRect;
-    CanvasRenderingContext2D.prototype.strokeRect = function(x, y, width, height) {
-      if (this.canvas.className.startsWith("map-canvas") && this.strokeStyle === "#e697ef") {
+  await page.addInitScript((searchColor) => {
+    const stroke: (this: CanvasRenderingContext2D, path?: Path2D) => void = CanvasRenderingContext2D.prototype.stroke;
+    CanvasRenderingContext2D.prototype.stroke = function(path?: Path2D) {
+      if (this.canvas.className.startsWith("map-canvas") && this.strokeStyle === searchColor) {
         this.canvas.dataset.searchHighlighted = "true";
       }
-      strokeRect.call(this, x, y, width, height);
+      if (path) stroke.call(this, path);
+      else stroke.call(this);
+    };
+    const fillRect = CanvasRenderingContext2D.prototype.fillRect;
+    CanvasRenderingContext2D.prototype.fillRect = function(x, y, width, height) {
+      if (this.canvas.className.startsWith("map-canvas") && /^rgba\(255, 227, 151,/.test(String(this.fillStyle))) {
+        this.canvas.dataset.selectedPixelFilled = "true";
+      }
+      fillRect.call(this, x, y, width, height);
     };
     const clearRect = CanvasRenderingContext2D.prototype.clearRect;
     CanvasRenderingContext2D.prototype.clearRect = function(x, y, width, height) {
       delete this.canvas.dataset.searchHighlighted;
+      delete this.canvas.dataset.selectedPixelFilled;
       clearRect.call(this, x, y, width, height);
     };
-  });
+  }, SEARCH_AREA_COLOR);
   await page.goto("/");
   const globe = page.locator(".globe-wrap canvas");
   await expect(globe).toBeVisible({ timeout: 15_000 });
@@ -42,6 +52,10 @@ test("city search frames both views and leaves the paint draft available", async
   const map = page.locator(".map-canvas");
   await expect(map).toHaveAttribute("data-search-highlighted", "true");
   await expect(page.getByRole("button", { name: "Zoom out" })).toBeEnabled();
+  await map.press("Enter");
+  for (let i = 0; i < 5; i++) await map.press("ArrowLeft");
+  await expect(area).toBeVisible();
+  await expect(map).toHaveAttribute("data-selected-pixel-filled", "true");
   await page.getByRole("button", { name: "Paint", exact: true }).click();
   await expect(area).toBeVisible();
   await expect(page.locator(".paint-count")).toHaveText("1 pixel");

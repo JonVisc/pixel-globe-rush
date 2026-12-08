@@ -4,6 +4,7 @@ import { databaseDisabled, drawingBody, drawingFailure, drawingReply, validDrawi
 import { mockDrawingEnabled } from "@/lib/drawing-backend";
 import { confirmDrawing } from "@/lib/drawing-store";
 import { databasePool } from "@/lib/postgres";
+import { invalidatePurchasedPixels } from "@/lib/pixel-feed-cache";
 
 export const runtime = "nodejs";
 
@@ -25,7 +26,9 @@ export async function POST(request: NextRequest) {
         amountCents < 1 || currency !== "USD") {
       return drawingReply({ error: "Expected a hold ID, payment reference, and USD amount in cents." }, undefined, 400);
     }
-    return drawingReply({ drawing: await confirmDrawing(pool, id, paymentReference.trim(), amountCents) });
+    const drawing = await confirmDrawing(pool, id, paymentReference.trim(), amountCents);
+    invalidatePurchasedPixels();
+    return drawingReply({ drawing });
   } catch (error) {
     return drawingFailure(error);
   }

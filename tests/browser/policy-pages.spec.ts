@@ -8,6 +8,7 @@ test("published purchase and content policies are accessible from the site", asy
   await expect(page.getByRole("heading", { name: "Terms & Conditions", exact: true })).toBeVisible({ timeout: 15_000 });
   await expect(page.getByText("Draft for review", { exact: false })).toHaveCount(0);
   await expect(page).toHaveTitle("Terms & Conditions | Pixel Globe Rush");
+  await expect(page.getByText(/no ownership, title, or other property rights in any physical land or real estate anywhere on Earth/)).toBeVisible();
   await expect(page.getByRole("heading", { name: "Suspension and permanent forfeiture" })).toBeVisible();
   await expect(page.getByText(/permanently barred from making future pixel purchases/)).toBeVisible();
   await expect(page.locator('meta[name="robots"][content*="noindex"]')).toHaveCount(0);

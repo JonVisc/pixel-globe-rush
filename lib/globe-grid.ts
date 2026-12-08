@@ -6,11 +6,17 @@ import type { PaintedPixels } from "@/lib/pixel-paint";
 import { COLUMNS, ROWS, wrapUnit } from "@/lib/pixel-grid";
 import { CONTENT_GROUP_COLOR, OWNER_GROUP_COLOR, SEARCH_AREA_COLOR } from "@/lib/pixel-content";
 import type { PixelHighlights } from "@/lib/pixel-content";
+import { PIXEL_OVERVIEW_COLUMNS, PIXEL_OVERVIEW_ROWS, PIXEL_OVERVIEW_SCALE } from "@/lib/pixel-feed";
+import { isAtlanticAccent } from "@/lib/atlantic-wordmark";
+import { PIXEL_EDGE } from "@/lib/pixel-outline";
 
 type Direction = { x: number; y: number; z: number };
 type Land = Awaited<ReturnType<typeof loadLand>>;
 const PAINT_TEXTURE_WIDTH = 2048;
+const OTHER_OWNER_FLAG = 16;
+const MATCHING_CONTENT_FLAG = 32;
 const PAINT_TEXTURE_HEIGHT = Math.ceil(COLUMNS * ROWS / PAINT_TEXTURE_WIDTH);
+const MAX_PAINT_UPDATE_RANGES = 4096;
 
 function coastlineTexture(width: number, height: number) {
   const canvas = document.createElement("canvas");
@@ -52,7 +58,12 @@ export function createGlobeSurface(land: Land) {
   const paintBytes = new Uint8Array(PAINT_TEXTURE_WIDTH * PAINT_TEXTURE_HEIGHT * 4);
   const paintMap = new DataTexture(paintBytes, PAINT_TEXTURE_WIDTH, PAINT_TEXTURE_HEIGHT);
   paintMap.needsUpdate = true;
+  let fullPaintUpload = true;
+  paintMap.onUpdate = () => { fullPaintUpload = false; };
   const hasPaint = { value: false };
+  const overviewPaintBytes = new Uint8Array(PIXEL_OVERVIEW_COLUMNS * PIXEL_OVERVIEW_ROWS * 4);
+  const overviewPaintMap = new DataTexture(overviewPaintBytes, PIXEL_OVERVIEW_COLUMNS, PIXEL_OVERVIEW_ROWS);
+  const hasPaintOverview = { value: false };
   const highlightBytes = new Uint8Array(PAINT_TEXTURE_WIDTH * PAINT_TEXTURE_HEIGHT);
   const highlightMap = new DataTexture(highlightBytes, PAINT_TEXTURE_WIDTH, PAINT_TEXTURE_HEIGHT, RedFormat);
   const hasGroups = { value: false };
@@ -65,6 +76,8 @@ export function createGlobeSurface(land: Land) {
   material.onBeforeCompile = (shader) => {
     shader.uniforms.paintMap = { value: paintMap };
     shader.uniforms.hasPaint = hasPaint;
+    shader.uniforms.overviewPaintMap = { value: overviewPaintMap };
+    shader.uniforms.hasPaintOverview = hasPaintOverview;
     shader.uniforms.highlightMap = { value: highlightMap };
     shader.uniforms.hasGroups = hasGroups;
     shader.uniforms.selectedCell = selectedCell;
@@ -82,6 +95,8 @@ export function createGlobeSurface(land: Land) {
         varying vec3 gridPosition;
         uniform sampler2D paintMap;
         uniform bool hasPaint;
+        uniform sampler2D overviewPaintMap;
+        uniform bool hasPaintOverview;
         uniform sampler2D highlightMap;
         uniform bool hasGroups;
         uniform vec2 selectedCell;
@@ -115,12 +130,16 @@ export function createGlobeSurface(land: Land) {
         ivec2 index = ivec2(floor(cell));
         int pixelIndex = index.y * ${COLUMNS} + index.x;
         ivec2 texel = ivec2(pixelIndex % ${PAINT_TEXTURE_WIDTH}, pixelIndex / ${PAINT_TEXTURE_WIDTH});
-        if (hasPaint) {
-          vec4 paintColor = texelFetch(paintMap, texel, 0);
+        if (hasPaint || hasPaintOverview) {
+          vec4 paintColor = hasPaint ? texelFetch(paintMap, texel, 0) : vec4(0.0);
+          if (hasPaintOverview && paintColor.a == 0.0) {
+            paintColor = texelFetch(overviewPaintMap, index / ${PIXEL_OVERVIEW_SCALE}, 0);
+          }
           if (paintColor.a > 0.0) {
             // The coast textures encode water at #09 and land at #28 in the red channel.
             // The sampler returns linear light, including its antialiased coastline.
-            float landCoverage = smoothstep(0.00273, 0.02122, diffuseColor.r);
+            // Reserve a lower alpha byte for the Atlantic logo's untinted orange accents.
+            float landCoverage = paintColor.a < 0.9 ? 1.0 : smoothstep(0.00273, 0.02122, diffuseColor.r);
             vec3 underwater = mix(paintColor.rgb, vec3(${WATER_TINT.join(".0, ")}.0) / 255.0, 0.5);
             outgoingLight = sRGBTransferEOTF(vec4(mix(underwater, paintColor.rgb, landCoverage), 1.0)).rgb;
           }
@@ -143,47 +162,82 @@ export function createGlobeSurface(land: Land) {
         float cellDetail = 1.0 - smoothstep(0.075, 0.2, max(pixel.x, pixel.y));
         vec2 edge = min(fract(cell), 1.0 - fract(cell)) / pixel;
         float border = 1.0 - smoothstep(0.0, 1.25, min(edge.x, edge.y));
+        int group = 0;
         if (hasGroups) {
-          float group = texelFetch(highlightMap, texel, 0).r;
-          if (group > 0.0) {
-            vec3 groupColor = group > 0.75
+          int flags = int(round(texelFetch(highlightMap, texel, 0).r * 255.0));
+          group = flags >> 4;
+          if (group > 0) {
+            vec3 groupColor = group == 2
               ? vec3(${pixelRgb(CONTENT_GROUP_COLOR).join(".0, ")}.0) / 255.0
-              : group > 0.375 ? vec3(${pixelRgb(OWNER_GROUP_COLOR).join(".0, ")}.0) / 255.0
-              : vec3(${pixelRgb(SEARCH_AREA_COLOR).join(".0, ")}.0) / 255.0;
-            outgoingLight = mix(outgoingLight, sRGBTransferEOTF(vec4(groupColor, 1.0)).rgb, mix(group < 0.375 ? 0.0 : 0.07, 0.82, border));
+              : vec3(${pixelRgb(OWNER_GROUP_COLOR).join(".0, ")}.0) / 255.0;
+            outgoingLight = mix(outgoingLight, sRGBTransferEOTF(vec4(groupColor, 1.0)).rgb, mix(0.07, 0.82, border));
+          }
+          if ((flags & 15) != 0) {
+            vec2 withinCell = fract(cell);
+            vec2 nearEdge = withinCell / pixel;
+            vec2 farEdge = (1.0 - withinCell) / pixel;
+            float distanceToEdge = min(
+              min((flags & ${PIXEL_EDGE.west}) != 0 ? nearEdge.x : 4.0, (flags & ${PIXEL_EDGE.east}) != 0 ? farEdge.x : 4.0),
+              min((flags & ${PIXEL_EDGE.north}) != 0 ? nearEdge.y : 4.0, (flags & ${PIXEL_EDGE.south}) != 0 ? farEdge.y : 4.0)
+            );
+            vec3 searchColor = vec3(${pixelRgb(SEARCH_AREA_COLOR).join(".0, ")}.0) / 255.0;
+            outgoingLight = mix(outgoingLight, sRGBTransferEOTF(vec4(searchColor, 1.0)).rgb, 1.0 - smoothstep(1.5, 2.5, distanceToEdge));
           }
         }
-        float highlight = all(equal(floor(cell), selectedCell)) ? mix(hasGroups ? 0.0 : 0.26, 0.95, border) : 0.0;
+        float highlight = all(equal(floor(cell), selectedCell)) ? mix(group > 0 ? 0.0 : 0.26, 0.95, border) : 0.0;
         outgoingLight = mix(outgoingLight, vec3(1.0, 0.77, 0.31), mix(marker, highlight, cellDetail));
         #include <opaque_fragment>`);
   };
   return {
     material,
+    paintOverview(pixels?: Uint8Array) {
+      hasPaintOverview.value = pixels?.length === overviewPaintBytes.length;
+      if (pixels && hasPaintOverview.value) {
+        overviewPaintBytes.set(pixels);
+        overviewPaintMap.needsUpdate = true;
+      }
+    },
     paint(pixels: PaintedPixels) {
       if (lastPaint === pixels) return;
+      let changes = 0;
+      function markDirty(offset: number) {
+        changes++;
+        if (fullPaintUpload) return;
+        paintMap.addUpdateRange(offset, 4);
+        if (paintMap.updateRanges.length >= MAX_PAINT_UPDATE_RANGES) {
+          fullPaintUpload = true;
+          paintMap.clearUpdateRanges();
+        }
+      }
       for (const [index, color] of pixels) {
         if (lastPaint.get(index) === color) continue;
         const offset = index * 4;
-        paintBytes.set([...pixelRgb(color), 255], offset);
-        paintMap.addUpdateRange(offset, 4);
+        const rgb = Number.parseInt(color.slice(1), 16);
+        paintBytes[offset] = rgb >> 16;
+        paintBytes[offset + 1] = rgb >> 8;
+        paintBytes[offset + 2] = rgb;
+        paintBytes[offset + 3] = isAtlanticAccent(index, color) ? 128 : 255;
+        markDirty(offset);
       }
       for (const index of lastPaint.keys()) {
         if (pixels.has(index)) continue;
         const offset = index * 4;
         paintBytes.fill(0, offset, offset + 4);
-        paintMap.addUpdateRange(offset, 4);
+        markDirty(offset);
       }
-      if (paintMap.updateRanges.length) paintMap.needsUpdate = true;
+      // Large snapshots cost less as one texture upload than thousands of range uploads.
+      if (changes) paintMap.needsUpdate = true;
       lastPaint = pixels;
       hasPaint.value = pixels.size > 0;
     },
     highlight(groups?: PixelHighlights) {
-      hasGroups.value = Boolean(groups?.matching.length || groups?.other.length || groups?.search?.length);
+      hasGroups.value = Boolean(groups?.matching.length || groups?.other.length || groups?.search?.size);
       if (!groups) return;
       highlightBytes.fill(0);
-      for (const index of groups.search ?? []) highlightBytes[index] = 64;
-      for (const index of groups.other) highlightBytes[index] = 128;
-      for (const index of groups.matching) highlightBytes[index] = 255;
+      // The low four bits encode the search perimeter, and the upper bits encode ownership.
+      for (const [index, edges] of groups.search ?? []) highlightBytes[index] = edges;
+      for (const index of groups.other) highlightBytes[index] |= OTHER_OWNER_FLAG;
+      for (const index of groups.matching) highlightBytes[index] = (highlightBytes[index] & 15) | MATCHING_CONTENT_FLAG;
       highlightMap.needsUpdate = true;
     },
     select(col: number, row: number, direction: Direction) {
@@ -215,6 +269,7 @@ export function createGlobeSurface(land: Land) {
     dispose() {
       material.dispose();
       paintMap.dispose();
+      overviewPaintMap.dispose();
       highlightMap.dispose();
       overview.texture.dispose();
       detail.texture.dispose();

@@ -10,7 +10,8 @@
     "typecheck": "tsc --noEmit",
     "test": "node --import tsx --test tests/*.test.ts",
     "test:browser": "playwright test",
-    "db:migrate": "node scripts/migrate-db.mjs"
+    "db:migrate": "node scripts/migrate-db.mjs",
+    "bench:pixels": "node --import tsx scripts/benchmark-pixels.ts"
   },
   "dependencies": {
     "@clerk/nextjs": "7.12.0",
@@ -20,6 +21,7 @@
     "react": "^19.1.1",
     "react-dom": "^19.1.1",
     "react-globe.gl": "^2.36.0",
+    "stripe": "23.2.0",
     "three": "0.187.0"
   },
   "devDependencies": {

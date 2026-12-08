@@ -24,6 +24,7 @@ type Props = {
   selected: PixelCell | null;
   offset: [number, number];
   painted: PaintedPixels;
+  pixelOverview?: Uint8Array;
   highlights?: PixelHighlights;
   paintInput?: PaintInput;
   focusArea?: { indices: number[]; frame: PixelAreaFrame };
@@ -31,7 +32,7 @@ type Props = {
 };
 const HOME_VIEW = { lat: 18, lng: -25 };
 
-export default function PixelGlobe({ onSelect, selected, offset, painted, highlights, paintInput, focusArea, origin = HOME_VIEW }: Props) {
+export default function PixelGlobe({ onSelect, selected, offset, painted, pixelOverview, highlights, paintInput, focusArea, origin = HOME_VIEW }: Props) {
   const globeRef = useRef<GlobeMethods | undefined>(undefined);
   const container = useRef<HTMLDivElement>(null);
   const paintPointer = useRef<number | null>(null);
@@ -174,6 +175,10 @@ export default function PixelGlobe({ onSelect, selected, offset, painted, highli
   useLayoutEffect(() => {
     surface?.paint(painted);
   }, [painted, surface]);
+
+  useLayoutEffect(() => {
+    surface?.paintOverview(pixelOverview);
+  }, [pixelOverview, surface]);
 
   useLayoutEffect(() => {
     surface?.highlight(highlights);

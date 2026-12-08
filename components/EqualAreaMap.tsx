@@ -10,15 +10,19 @@ import { isPixelDrag, pointerTravel } from "@/lib/pixel-gesture";
 import { logPixelInteraction } from "@/lib/pixel-logging";
 import { CONTENT_GROUP_COLOR, OWNER_GROUP_COLOR, SEARCH_AREA_COLOR } from "@/lib/pixel-content";
 import type { PixelHighlights } from "@/lib/pixel-content";
-import { waterPaintColor } from "@/lib/pixel-paint";
+import { waterPaintColor, WATER_TINT } from "@/lib/pixel-paint";
 import type { PaintedPixels, PaintInput } from "@/lib/pixel-paint";
 import type { PixelAreaFrame } from "@/lib/pixel-area";
+import { PIXEL_OVERVIEW_COLUMNS, PIXEL_OVERVIEW_ROWS, PIXEL_OVERVIEW_SCALE } from "@/lib/pixel-feed";
+import { isAtlanticAccent } from "@/lib/atlantic-wordmark";
+import { PIXEL_EDGE } from "@/lib/pixel-outline";
 
 type Props = {
   selected: PixelCell | null;
   onSelect: (cell: PixelCell) => void;
   offset: [number, number];
   painted: PaintedPixels;
+  pixelOverview?: Uint8Array;
   highlights?: PixelHighlights;
   paintInput?: PaintInput;
   areaFrame?: PixelAreaFrame["map"];
@@ -37,13 +41,50 @@ function clampY(y: number) {
   return Math.max(0, Math.min(1, y));
 }
 
-export default function EqualAreaMap({ selected, onSelect, offset, painted, highlights, paintInput, areaFrame }: Props) {
+function pixelCanvas(width: number, height: number) {
+  const canvas = document.createElement("canvas");
+  canvas.width = width;
+  canvas.height = height;
+  const context = canvas.getContext("2d");
+  if (!context) return;
+  return { canvas, context, image: context.createImageData(width, height) };
+}
+
+export default function EqualAreaMap({ selected, onSelect, offset, painted, pixelOverview, highlights, paintInput, areaFrame }: Props) {
   const canvas = useRef<HTMLCanvasElement>(null);
   const redraw = useRef<(() => void) | null>(null);
   const [view, setView] = useState(() => selected ? { ...WORLD_VIEW, x: project(selected.lat, selected.lon).x } : WORLD_VIEW);
   const [land, setLand] = useState<Awaited<ReturnType<typeof loadLand>>>();
   const [landError, setLandError] = useState(false);
   const landMask = useMemo(() => land && createLandMask(land, (lat) => project(lat, 0).y), [land]);
+  const overviewCanvas = useMemo(() => {
+    if (pixelOverview?.length !== PIXEL_OVERVIEW_COLUMNS * PIXEL_OVERVIEW_ROWS * 4) return;
+    const layer = pixelCanvas(PIXEL_OVERVIEW_COLUMNS, PIXEL_OVERVIEW_ROWS);
+    if (!layer) return;
+    layer.image.data.set(pixelOverview);
+    layer.context.putImageData(layer.image, 0, 0);
+    return layer.canvas;
+  }, [pixelOverview]);
+  const paintCanvases = useMemo(() => {
+    if (painted.size < 30_000) return;
+    const water = pixelCanvas(COLUMNS, ROWS);
+    const land = pixelCanvas(COLUMNS, ROWS);
+    if (!water || !land) return;
+    for (const [index, color] of painted) {
+      const rgb = Number.parseInt(color.slice(1), 16);
+      const offset = index * 4;
+      const accent = isAtlanticAccent(index, color);
+      for (const [channel, tint] of WATER_TINT.entries()) {
+        const value = (rgb >> ((2 - channel) * 8)) & 255;
+        water.image.data[offset + channel] = accent ? value : (value + tint) / 2;
+        land.image.data[offset + channel] = value;
+      }
+      water.image.data[offset + 3] = land.image.data[offset + 3] = 255;
+    }
+    water.context.putImageData(water.image, 0, 0);
+    land.context.putImageData(land.image, 0, 0);
+    return { water: water.canvas, land: land.canvas };
+  }, [painted]);
   const paintPointer = useRef<number | null>(null);
   const drag = useRef<{ id: number; x: number; y: number; view: View; movement: number } | null>(null);
   const pinch = useRef<{ distance: number; zoom: number; worldX: number; worldY: number } | null>(null);
@@ -113,7 +154,31 @@ export default function EqualAreaMap({ selected, onSelect, offset, painted, high
       }
     }
 
-    if (painted.size) {
+    if (overviewCanvas) {
+      context.save();
+      context.imageSmoothingEnabled = false;
+      for (let tile = firstTile; tile <= lastTile; tile++) {
+        context.drawImage(overviewCanvas, 0, 0, COLUMNS / PIXEL_OVERVIEW_SCALE, ROWS / PIXEL_OVERVIEW_SCALE,
+          left + tile * worldWidth, top, worldWidth, worldHeight);
+      }
+      context.restore();
+    }
+
+    if (paintCanvases) {
+      for (let tile = firstTile; tile <= lastTile; tile++) {
+        const tileLeft = left + tile * worldWidth;
+        context.save();
+        context.imageSmoothingEnabled = false;
+        context.drawImage(paintCanvases.water, tileLeft, top, worldWidth, worldHeight);
+        if (landMask) {
+          context.translate(tileLeft, top);
+          context.scale(worldWidth, worldHeight);
+          context.clip(landMask, "evenodd");
+          context.drawImage(paintCanvases.land, 0, 0, 1, 1);
+        }
+        context.restore();
+      }
+    } else if (painted.size) {
       const dx = worldWidth / COLUMNS;
       const dy = worldHeight / ROWS;
       for (let tile = firstTile; tile <= lastTile; tile++) {
@@ -123,7 +188,7 @@ export default function EqualAreaMap({ selected, onSelect, offset, painted, high
           const x = tileLeft + (index % COLUMNS) * dx;
           const y = top + Math.floor(index / COLUMNS) * dy;
           if (x + dx <= 0 || x >= width || y + dy <= 0 || y >= height) continue;
-          context.fillStyle = waterPaintColor(color);
+          context.fillStyle = isAtlanticAccent(index, color) ? color : waterPaintColor(color);
           context.fillRect(x, y, dx, dy);
           visible.push({ x, y, color });
         }
@@ -168,7 +233,6 @@ export default function EqualAreaMap({ selected, onSelect, offset, painted, high
     const dy = worldHeight / ROWS;
     if (highlights) {
       const groups = [
-        { indices: highlights.search ?? [], color: SEARCH_AREA_COLOR },
         { indices: highlights.other, color: OWNER_GROUP_COLOR },
         { indices: highlights.matching, color: CONTENT_GROUP_COLOR }
       ];
@@ -185,16 +249,39 @@ export default function EqualAreaMap({ selected, onSelect, offset, painted, high
           }
         }
       }
+      if (highlights.search?.size) {
+        context.save();
+        context.strokeStyle = SEARCH_AREA_COLOR;
+        context.lineWidth = 2.5;
+        context.lineCap = "round";
+        context.beginPath();
+        for (let tile = firstTile; tile <= lastTile; tile++) {
+          const tileLeft = left + tile * worldWidth;
+          for (const [index, edges] of highlights.search) {
+            const x = tileLeft + (index % COLUMNS) * dx;
+            const y = top + Math.floor(index / COLUMNS) * dy;
+            if (x + dx < 0 || x >= width || y + dy < 0 || y >= height) continue;
+            if (edges & PIXEL_EDGE.west) { context.moveTo(x, y); context.lineTo(x, y + dy); }
+            if (edges & PIXEL_EDGE.east) { context.moveTo(x + dx, y); context.lineTo(x + dx, y + dy); }
+            if (edges & PIXEL_EDGE.north) { context.moveTo(x, y); context.lineTo(x + dx, y); }
+            if (edges & PIXEL_EDGE.south) { context.moveTo(x, y + dy); context.lineTo(x + dx, y + dy); }
+          }
+        }
+        context.stroke();
+        context.restore();
+      }
     }
 
     if (selected) {
+      const index = selected.row * COLUMNS + selected.col;
+      const inOwnershipGroup = highlights?.matching.includes(index) || highlights?.other.includes(index);
       const y = top + selected.row * dy;
       for (let tile = firstTile; tile <= lastTile; tile++) {
         const x = left + selected.col * dx + tile * worldWidth;
         context.fillStyle = "#ffe39780";
         context.strokeStyle = "#ffe397";
         context.lineWidth = 1.5;
-        if (!highlights) context.fillRect(x, y, dx, dy);
+        if (!inOwnershipGroup) context.fillRect(x, y, dx, dy);
         context.strokeRect(x, y, dx, dy);
         if (dx < 12 || dy < 12) {
           context.strokeRect(x + dx / 2 - 6, y + dy / 2 - 6, 12, 12);
@@ -202,7 +289,7 @@ export default function EqualAreaMap({ selected, onSelect, offset, painted, high
       }
     }
     context.restore();
-  }, [land, landMask, offset, painted, highlights, selected, view]);
+  }, [land, landMask, offset, painted, highlights, selected, view, overviewCanvas, paintCanvases]);
 
   useLayoutEffect(() => {
     redraw.current = draw;

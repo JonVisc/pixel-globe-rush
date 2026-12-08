@@ -28,6 +28,7 @@ import type { OwnedPixelSelection } from "@/lib/pixel-content";
 import { MAX_FRAMED_GLOBE_ANGLE, framePixelArea } from "@/lib/pixel-area";
 import type { GlobeOrigin } from "@/lib/globe-origin";
 import { nearbyPlacePixels } from "@/lib/place-search";
+import { outlinePixels } from "@/lib/pixel-outline";
 import type { PlaceSearchResult } from "@/lib/place-search";
 import { atlanticWordmark } from "@/lib/atlantic-wordmark";
 
@@ -85,6 +86,8 @@ export default function GlobeWorkspace({ sharedPixels, origin }: { sharedPixels?
   const selectedId = selected?.id;
   const selectedIndex = selected ? selected.row * COLUMNS + selected.col : undefined;
   const selectedIsOwned = selectedIndex !== undefined && database.locked.has(selectedIndex);
+  const showPixelLoadStatus = !database.ownershipLoaded && database.status !== "offline";
+  const pixelLoadFailed = database.ownershipFailed || database.status === "failed";
   const contentResult = ownedLookup?.index === selectedIndex ? ownedLookup : null;
   const ownedSelection = contentResult?.selection ?? null;
   const ownedIndices = useMemo(() => new Set(ownedSelection ? [...ownedSelection.matching, ...ownedSelection.other] : []),
@@ -97,14 +100,18 @@ export default function GlobeWorkspace({ sharedPixels, origin }: { sharedPixels?
   const searchArea = useMemo(() => {
     if (!searchedPlace) return undefined;
     const indices = nearbyPlacePixels(searchedPlace);
-    return { indices, frame: framePixelArea(indices) };
+    return { indices, outline: outlinePixels(indices), frame: framePixelArea(indices) };
   }, [searchedPlace]);
   const focusArea = searchArea ?? purchase;
-  const visiblePaint = useMemo(() => new Map([...atlanticWordmark, ...draft.visiblePaint, ...(sharedPixels ?? [])]),
-    [draft.visiblePaint, sharedPixels]);
+  const visiblePaint = useMemo(() => {
+    const visible = new Map(draft.visiblePaint);
+    for (const [index, color] of atlanticWordmark) if (!visible.has(index)) visible.set(index, color);
+    for (const [index, color] of sharedPixels ?? []) visible.set(index, color);
+    return visible;
+  }, [draft.visiblePaint, sharedPixels]);
   const editingHere = contentEdit && contentEdit.anchor === selectedIndex && ownedSelection?.canEdit ? contentEdit : null;
   const highlights = useMemo(() => {
-    const search = searchArea?.indices;
+    const search = searchArea?.outline;
     if (!editingHere) {
       const owned = purchase ? { matching: purchase.indices, other: [] } : ownedSelection;
       return search ? { matching: owned?.matching ?? [], other: owned?.other ?? [], search } : owned ?? undefined;
@@ -364,9 +371,9 @@ export default function GlobeWorkspace({ sharedPixels, origin }: { sharedPixels?
       <section className="workspace" ref={workspace} tabIndex={-1} aria-label="Explore Earth" onPointerUpCapture={logPointerRelease}>
         {view === "globe" ? (
           <PixelGlobe key={resetCount} onSelect={select} selected={selected} offset={offset} painted={visiblePaint}
-            highlights={highlights} paintInput={paintInput} focusArea={focusArea} origin={origin} />
+            pixelOverview={database.pixelOverview} highlights={highlights} paintInput={paintInput} focusArea={focusArea} origin={origin} />
         ) : <EqualAreaMap onSelect={select} selected={selected} offset={offset} painted={visiblePaint}
-          highlights={highlights} paintInput={paintInput} areaFrame={focusArea?.frame.map} />}
+          pixelOverview={database.pixelOverview} highlights={highlights} paintInput={paintInput} areaFrame={focusArea?.frame.map} />}
 
         <div className="workspace-sidebar" ref={panel}>
           <PlaceSearch onChoose={(place) => {
@@ -517,6 +524,11 @@ export default function GlobeWorkspace({ sharedPixels, origin }: { sharedPixels?
           {purchase ? `Shared purchase · ${purchase.indices.length.toLocaleString("en-US")} ${purchase.indices.length === 1 ? "pixel" : "pixels"}${
             view === "globe" && purchase.frame.globe.angle > MAX_FRAMED_GLOBE_ANGLE ? " · Use the equal-area map to see every pixel" : ""}` :
             view === "globe" ? "Drag to rotate · Scroll or pinch to zoom · Select a pixel" : "Drag to pan · Scroll to zoom · Select a pixel"}
+        </p>}
+
+        {showPixelLoadStatus && <p className="pixel-load-status" role="status">
+          {!pixelLoadFailed && <span className="pixel-load-spinner" aria-hidden="true" />}
+          {pixelLoadFailed ? "Purchased pixels are temporarily unavailable." : "Loading purchased pixels…"}
         </p>}
 
         <details className="map-credits">

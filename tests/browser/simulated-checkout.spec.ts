@@ -1,5 +1,6 @@
 import { expect, test } from "@playwright/test";
 import { COLUMNS } from "@/lib/pixel-grid";
+import { PIXELS_PER_BAND } from "@/lib/pixel-feed";
 
 test.skip(!process.env.TEST_CHECKOUT_DATABASE_URL, "Run against a migrated disposable PostgreSQL database.");
 
@@ -24,6 +25,7 @@ test("a simulated payment can resume after reload without publishing before capt
   await expect(review.getByRole("button", { name: "Check simulated payment" })).toBeVisible();
   const published = await page.request.get("/api/pixels");
   expect((await published.json()).pixels).toEqual([]);
+  expect(await (await page.request.get("/api/pixels/feed")).json()).toEqual({ bands: [] });
 
   await page.reload();
   await paint.click();
@@ -31,5 +33,13 @@ test("a simulated payment can resume after reload without publishing before capt
   await review.getByRole("button", { name: "Check simulated payment" }).click();
   await expect(page.getByRole("dialog", { name: "Drawing confirmed" })).toBeVisible();
   await expect.poll(async () => (await (await page.request.get("/api/pixels")).json()).pixels).toEqual([[index, "#ff8b38"]]);
+  const { bands } = await (await page.request.get("/api/pixels/feed")).json();
+  expect(bands).toHaveLength(1);
+  expect(bands[0].band).toBe(Math.floor(index / PIXELS_PER_BAND));
+  const part = await page.request.get(`/api/pixels/feed?band=${bands[0].band}&v=${bands[0].version}`);
+  expect(part.ok()).toBe(true);
+  const bytes = await part.body();
+  expect(bytes.readUInt32LE(0)).toBe(index);
+  expect(bytes.subarray(4).toString("hex")).toBe("ff8b38");
   expect((await (await page.request.get("/api/drawing")).json()).pixels).toEqual([]);
 });

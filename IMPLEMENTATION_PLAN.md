@@ -1,6 +1,6 @@
 # Pixel Globe Rush implementation plan
 
-**Schema status** — The Step 3 ownership, Step 4 pixel content, and Step 12 simulated checkout changes are approved. Production payment and moderation changes follow their implementation steps.
+**Schema status** — The Step 3 ownership, Step 4 pixel content, Step 12 simulated checkout, and Step 7 Stripe sandbox schema are approved. Production payment and moderation changes follow their implementation steps.
 
 Step 6 uses a compact encoding of the existing drawing UUID as the share code. The public lookup reads published claims from confirmed drawings using the existing drawing-to-claims relationship.
 
@@ -73,6 +73,47 @@ The table is in execution order and preserves the existing checkpoint numbers. S
 Migration `004` extends drawings with `checkout` and `securing` states and stores a frozen draft revision and currency. Each simulated checkout has one payment attempt. Its UUID is the request key for authorization and capture. The provider simulator records outcomes in a separate PostgreSQL ledger, so a restarted checkout can reconcile a captured payment before publishing. A securing claim uses an infinite expiry, which keeps it unavailable and unpublished without a timer. Existing finite and null expiries retain their legacy meanings.
 
 Run the simulator only against a separate development database. Checkout endpoints and controls require an explicit opt-in and are disabled in production. The event table records simulated refund or dispute review events and deduplicates them by provider and event ID. Paid claims stay locked. Signed Stripe webhooks, automated reconciliation, and terms acceptance remain later checkpoints.
+
+### Step 7 Stripe sandbox and webhook
+
+Use Stripe-hosted Checkout in a Stripe sandbox, with card payments, server-calculated USD pricing, and `payment_intent_data.capture_method=manual`. Create Checkout Sessions in the app from the frozen drawing and its server-calculated total. Use inline `price_data` for the per-pixel charge. Pass only an opaque attempt reference in Stripe metadata and attach it to both the Session and the PaymentIntent. [Stripe Checkout Sessions](https://docs.stripe.com/api/checkout/sessions/create) · [Separate authorization and capture](https://docs.stripe.com/payments/place-a-hold-on-a-payment-method)
+
+The sandbox inbox receives `POST /api/stripe/webhook`. After applying migration `006`, forward local events with `stripe listen --all-snapshot --forward-to http://localhost:3000/api/stripe/webhook`. For a hosted test, create a Workbench webhook destination for your account’s snapshot events and use `https://<reachable-test-deployment>/api/stripe/webhook`. Use the CLI-emitted `whsec_…` locally and the hosted destination’s own `whsec_…` on that deployment. Use `STRIPE_SECRET_KEY` for the sandbox `sk_test_…` key and `STRIPE_WEBHOOK_SECRET` for the relevant signing secret. Keep both server-side and use the same sandbox for the key and events. The inbox queues supported events for the reconciliation worker, which is part of the Checkout integration checkpoint. [Stripe webhooks](https://docs.stripe.com/webhooks) · [Workbench event destinations](https://docs.stripe.com/workbench/event-destinations)
+
+| Events | Worker action |
+| --- | --- |
+| `checkout.session.completed`, `checkout.session.expired` | Reconcile the linked attempt with Stripe. Closing the browser or reaching the success URL carries no payment authority. An expired session closes an unused attempt when Stripe confirms its state. |
+| `payment_intent.amount_capturable_updated`, `payment_intent.succeeded`, `payment_intent.canceled`, `payment_intent.payment_failed` | Retrieve current provider state and drive authorization, capture, publication, or cancellation. A recoverable card failure can leave an open Checkout Session able to accept another card. |
+| `refund.created`, `refund.updated`, `refund.failed` | Reconcile each refund’s amount and current outcome against the original payment. |
+| `charge.dispute.created`, `charge.dispute.updated`, `charge.dispute.closed` | Record the dispute, issuer outcome, contested amount, and evidence deadline. |
+
+Stripe can retry and reorder deliveries. Verify `Stripe-Signature` against the raw request body using the Stripe SDK, reject the wrong mode, and acknowledge supported events after they are persisted in the inbox. Reconcile from current Stripe objects and deduplicate by event ID and by idempotent application transitions. A worker leases inbox rows and retries them. A separate reconciliation pass recovers aged unresolved attempts, including capture succeeding before the database transaction. [Stripe event types](https://docs.stripe.com/api/events/types) · [Stripe delivery and ordering](https://docs.stripe.com/webhooks#event-delivery-behaviors)
+
+#### Buyer-facing states
+
+| State | What the buyer sees | What happens to the pixels |
+| --- | --- | --- |
+| Checkout open | **Complete payment** | The draft is frozen for this attempt. Other buyers can still try to purchase any of its cells. |
+| Card authorized | **Card authorized. Securing your pixels…** | Verify the Checkout Session and PaymentIntent linkage, mode, currency, and full authorized amount. Atomically acquire all requested claims before capture. If another buyer won a cell, cancel the uncaptured authorization and preserve the draft. |
+| Capture or publication pending | **Confirming your purchase…** | Keep the secured claims private. Capture the exact total with an idempotency key. Reconcile uncertain outcomes before releasing any claims or starting another attempt. |
+| Paid and published | **Purchase confirmed** | Require Stripe’s PaymentIntent `succeeded`, the exact amount received and currency, and matching secured claims. Publish and mark the purchase confirmed in one PostgreSQL transaction. Invalidate the globe feed after commit. |
+
+The normal pending state covers payment verification and database finalization. Any future manual fraud review would be an exception before capture and would have a deadline. [Stripe PaymentIntent capture](https://docs.stripe.com/api/payment_intents/capture) · [Stripe PaymentIntent cancellation](https://docs.stripe.com/api/payment_intents/cancel)
+
+#### Approved refund and dispute rules
+
+A customer’s refund request opens a support review. A pending refund or open dispute keeps the affected purchase locked and visible during financial review. Treat content moderation independently. If a refund fails or a dispute is won, retain the purchase and close that review. Once a full refund succeeds or a full dispute is lost, an operator can verify the outcome and release the affected claims in a separate audited action. Route partial refunds and partial disputes to an operator to decide which rights, if any, to release. Keep the payment and ownership history. Do not issue a separate refund during an open dispute. [Stripe refunds](https://docs.stripe.com/refunds) · [Stripe dispute lifecycle](https://docs.stripe.com/disputes/how-disputes-work)
+
+#### Approved sandbox database schema
+
+| Relation | Proposed data and access paths |
+| --- | --- |
+| `payment_attempts` and `pixel_drawings` | Reuse the attempt, frozen drawing, and capture states from Step 12. The drawing’s frozen total and currency remain the expected Stripe values. |
+| `stripe_checkouts` | One row per attempt. Store Stripe mode, Session ID, PaymentIntent ID, and captured Charge ID. Use unique indexes on `(livemode, provider ID)` for each Stripe object and a primary key on `payment_attempt_id`. Store Stripe IDs as they become available. |
+| `stripe_webhook_events` | Inbox keyed by `(livemode, event_id)`. Store event type, Stripe object ID, receipt time, processing state, retry count, next attempt time, and lease expiry. Add a partial retry index on actionable rows. Persist routing fields and retrieve canonical objects from Stripe during processing. |
+| `stripe_payment_reviews` | One row per `(livemode, review type, Stripe refund or dispute ID)`. Reference the payment attempt, record amount, currency, Stripe outcome, evidence deadline when supplied, and reviewed or released disposition. Index by payment attempt and open review deadline. |
+
+Commit the test-mode work in four checkpoints. First apply the approved schema and verify upgrades. Then add signed ingestion and duplicate-delivery tests. Next wire hosted Checkout, the worker, and reconciliation. Finally test refund and dispute handling before enabling Step 8. Required cases include bad signature and wrong mode, retry and replay, out-of-order success, open Checkout retries after a decline, two overlapping authorized buyers with one capture, capture timeout and recovery, publishing once after restart, and full and partial refund or dispute transitions. Verify that a failed support review action cannot release claims with unsettled funds.
 
 ### Step 9 first pass and hosted preview
 
@@ -178,6 +219,23 @@ Tag social links using a distinct `utm_source` per channel, `utm_medium=organic_
 Review referrers and page views in Vercel and reconcile confirmed orders with payment records. Paint starts, checkout starts, and share clicks require event instrumentation. Vercel’s dashboard availability for custom events and UTM reporting depends on the plan. Treat results as aggregate until purchase attribution is in place. Judge paid tests by cost per confirmed order against revenue after processing fees and refunds. [Vercel Web Analytics plan features](https://vercel.com/docs/analytics/limits-and-pricing)
 
 ### PostgreSQL index review
+
+The local artwork benchmark uses the live application queries and migration indexes. Fixtures represent confirmed pixel-art badges with fictional company statements and URLs. The full eligible tier covers every cell currently offered for sale. The full grid includes water outside that inventory as a separate upper bound.
+
+| Confirmed pixels | Feed requests | Uncompressed feed | Page p95 | Selected owner p95 | Shared purchase p95 |
+| --- | ---: | ---: | ---: | ---: | ---: |
+| 100,000 | 20 | 1.84 MiB | 2.21 ms | 2.87 ms | 2.44 ms |
+| 250,000 | 50 | 4.63 MiB | 2.44 ms | 3.82 ms | 2.87 ms |
+| 500,000 | 100 | 9.28 MiB | 1.82 ms | 4.10 ms | 3.02 ms |
+| 750,000 | 150 | 13.92 MiB | 1.92 ms | 3.82 ms | 2.79 ms |
+| 1,054,278 (full eligible) | 211 | 19.59 MiB | 2.05 ms | 3.41 ms | 2.57 ms |
+| 3,425,364 (full grid) | 686 | 64.29 MiB | 3.05 ms | 6.23 ms | 3.87 ms |
+
+These are single-client local measurements from the PostgreSQL calls and Node result handling. They exclude network round trips and rendering. Plans use `pixel_claims_confirmed` for cursor pagination and for sampled confirmed pixel lookups, and `pixel_claims_by_drawing` for purchase claims. The full eligible dataset occupied 161 MB, including 70 MB for claim indexes. The original browser feed fetched all pages sequentially on load, window focus, and a one-minute refresh timer.
+
+At full eligible occupancy, Chromium fetched all 211 original pages in 6.7 seconds against the local development server. Switching to the equal-area map then timed out in Chromium with software WebGL. The cached feed sends a coarse overview with the manifest, then downloads the detailed latitude bands in parallel. The same dataset took 23 requests and about 7.1 MiB before compression, and completed in 2.8 seconds against a warm local development server. Switching views succeeded. On refocus with no purchase changes, Chromium fetched only the manifest. These runs did not establish hardware-accelerated rendering or concurrent-user capacity.
+
+The shared data cache gives the overview, manifest, and versioned band bytes a five-minute fallback expiry. A confirmed purchase invalidates the manifest so the changed bands receive new content keys. Unchanged bands keep their browser and CDN entries. Future moderation that changes published ownership should invalidate the same manifest after committing. The detail feed includes only published pixel coordinates and colors. Checkout continues to validate live claims in PostgreSQL.
 
 | Read or write path | Index coverage |
 | --- | --- |

@@ -1,14 +1,15 @@
 import { COLUMNS, ROWS } from "@/lib/pixel-grid";
 import { MAX_DRAWING_PIXELS } from "@/lib/drawing";
+import type { PixelOutline } from "@/lib/pixel-outline";
 
 export const STATEMENT_LIMIT = 280;
 export const WEBSITE_LIMIT = 500;
 export const CONTENT_GROUP_COLOR = "#ffdd85";
 export const OWNER_GROUP_COLOR = "#72defa";
-export const SEARCH_AREA_COLOR = "#e697ef";
+export const SEARCH_AREA_COLOR = "#ff3b48";
 
 export type PixelContent = { statement: string; websiteUrl: string };
-export type PixelHighlights = { matching: number[]; other: number[]; search?: number[] };
+export type PixelHighlights = { matching: number[]; other: number[]; search?: PixelOutline };
 export type OwnedPixelSelection = PixelHighlights & {
   ownerPublicId: string;
   content: PixelContent | null;

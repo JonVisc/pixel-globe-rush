@@ -56,6 +56,28 @@ Vercel runs those migrations before each build using the target environment’s 
 
 An HTTP-only browser cookie identifies each anonymous draft. Previous reservations still expire automatically and can be released from the drawing review. With no database configured, the app still supports browser-only painting and price previews.
 
+### Local pixel artwork benchmark
+
+Create a dedicated local database named `pixel_globe_rush_benchmark` once. Set `BENCHMARK_DATABASE_URL` in your terminal using that database and your local credentials. Leave the normal development database in `.env.local`.
+
+```sh
+createdb -h localhost -U YOUR_LOCAL_ROLE pixel_globe_rush_benchmark
+export BENCHMARK_DATABASE_URL='postgresql://YOUR_LOCAL_ROLE:YOUR_LOCAL_PASSWORD@localhost:5432/pixel_globe_rush_benchmark'
+npm run bench:pixels
+```
+
+The benchmark applies the normal migrations and populates 100,000, 250,000, 500,000, 750,000, and then every currently purchasable cell. A seeded shuffle places pixel-art badges across the globe. The fixture uses confirmed drawings, owners, and content records with fictional brands and reserved `.invalid` URLs. Each stage reports storage and index sizes, query timings, index plans, and the size of a complete uncompressed pixel feed. These timings use one local client and omit HTTP latency and rendering.
+
+```sh
+npm run bench:pixels -- measure       # measure the current rows
+npm run bench:pixels -- reset         # clear benchmark rows and keep schema/indexes
+npm run bench:pixels -- run 500000    # seed one tier after reset
+npm run bench:pixels -- reset
+npm run bench:pixels -- run grid      # upper bound including all water cells
+```
+
+Run `DATABASE_URL="$BENCHMARK_DATABASE_URL" npm run dev` to inspect the artwork in the app. The benchmark command requires a local connection and checks the database marker before clearing any rows. `reset` also clears drafts or other activity created while using this benchmark database.
+
 ### PostgreSQL simulated checkout
 
 Point `DATABASE_URL` at a separate test database and run `npm run db:migrate`. Set `PIXEL_SIMULATED_CHECKOUT=1` for `npm run dev` and leave `PIXEL_DRAWING_MOCK` disabled. Choose **Checkout**, then **Start simulated checkout**. Try a successful or declined payment, or interrupt capture. After an interruption, reopen the review and choose **Check simulated payment** to resume the same attempt. This mode runs only in development and uses its own simulated payment ledger.

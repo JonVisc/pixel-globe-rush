@@ -200,7 +200,13 @@ export function usePaintDraft(color: string | null, size: BrushSize, { paintMode
     if (database.mock && database.drawing) database.changeHold("PATCH", database.drawing.id);
   }
 
-  const visiblePaint = useMemo(() => locked.size ? new Map([...painted, ...locked]) : painted, [locked, painted]);
+  const visiblePaint = useMemo(() => {
+    if (!locked.size) return painted;
+    if (!painted.size) return locked;
+    const visible = new Map(locked);
+    for (const [index, color] of painted) if (!visible.has(index)) visible.set(index, color);
+    return visible;
+  }, [locked, painted]);
 
   const eligibilityNote = eligible === null ? "Paint eligibility could not load. Reopen Paint to retry." :
     !eligible ? "Loading paint eligibility…" :
