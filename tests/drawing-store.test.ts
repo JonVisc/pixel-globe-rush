@@ -94,6 +94,42 @@ test("simulated checkouts compete at capture with one charge, no partial claims,
   assert.equal((await getDraft(pool, [first, second][winner].owner)).revision, 2);
 });
 
+test("a later checkout cannot repurchase a confirmed pixel or claim the rest of a mixed selection", {
+  skip: !testDatabase && "Set TEST_DATABASE_URL to exercise a real PostgreSQL database"
+}, async (t) => {
+  const pool = await isolatedDatabase(t);
+  await migrateOwners(pool);
+  await migrateCheckout(pool);
+  const provider = simulatedPayments(pool);
+  const buyer = { owner: randomUUID() };
+  const other = { owner: randomUUID() };
+  const free = 389 * COLUMNS + 1490;
+  const purchased = free + 1;
+  const original = await saveDraft(pool, buyer.owner, selection(purchased), 0);
+  const first = await startCheckout(pool, provider, buyer, randomUUID(), original.revision);
+  assert.equal((await completeCheckout(pool, provider, buyer, first.id)).status, "succeeded");
+  const owner = await getOwnedPixelSelection(pool, purchased);
+  assert.ok(owner);
+
+  for (const contender of [other, buyer]) {
+    const mixed: PixelEntry[] = [[free, teal], [purchased, teal]];
+    const current = await getDraft(pool, contender.owner);
+    const draft = await saveDraft(pool, contender.owner, mixed, current.revision);
+    const retry = await startCheckout(pool, provider, contender, randomUUID(), draft.revision);
+    const result = await completeCheckout(pool, provider, contender, retry.id);
+
+    assert.equal(result.status, "cancelled");
+    assert.equal(result.failure, "unavailable_pixels");
+    assert.equal((await provider.read(retry))?.state, "cancelled");
+    assert.deepEqual((await getDraft(pool, contender.owner)).pixels, mixed);
+    assert.deepEqual((await listConfirmedPixels(pool, -1)).pixels, selection(purchased));
+    assert.deepEqual(await getOwnedPixelSelection(pool, purchased), owner);
+    assert.equal((await pool.query("SELECT 1 FROM pixel_claims WHERE pixel_index = $1", [free])).rowCount, 0);
+  }
+
+  assert.equal((await provider.read(first))?.state, "captured");
+});
+
 test("simulated checkout reconciles interruption, declines, and edits without publishing unverified claims", {
   skip: !testDatabase && "Set TEST_DATABASE_URL to exercise a real PostgreSQL database"
 }, async (t) => {
