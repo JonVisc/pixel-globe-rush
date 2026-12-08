@@ -3,5 +3,5 @@ import { canonicalUrl, previewDeployment } from "@/lib/site-metadata";
 
 export default function sitemap(): MetadataRoute.Sitemap {
   if (previewDeployment()) return [];
-  return ["/", "/why"].map((path) => ({ url: canonicalUrl(path) }));
+  return ["/", "/why", "/purchase-terms", "/content-policy"].map((path) => ({ url: canonicalUrl(path) }));
 }

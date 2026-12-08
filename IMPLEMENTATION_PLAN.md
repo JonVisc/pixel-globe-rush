@@ -82,7 +82,7 @@ Run the simulator only against a separate development database. Checkout endpoin
 
 ### Step 10 policy and moderation
 
-The `/purchase-terms` and `/content-policy` pages contain review drafts. Before publishing effective terms, confirm the seller’s legal identity, jurisdiction, support and appeals channels, notice and appeal timing, refund treatment, and enforcement language with counsel. Assign effective dates and version identifiers to the reviewed text. Disclose the price, availability, forfeiture, and permanent purchase ban beside the checkout action and obtain explicit acceptance before starting payment.
+The `/purchase-terms` and `/content-policy` pages display the approved public text. Before accepting live payments, confirm the seller’s legal identity, jurisdiction, support and appeals channels, notice and appeal timing, refund treatment, and enforcement language with counsel. Assign effective dates and version identifiers for checkout acceptance. Disclose the price, availability, forfeiture, and permanent purchase ban beside the checkout action and obtain explicit acceptance before starting payment.
 
 **Proposed schema for approval.** No migration is approved for these changes yet.
 
@@ -117,7 +117,7 @@ erDiagram
 
 ### Step 11 search and launch promotion
 
-Set `SITE_URL` to the final HTTPS domain once it is connected in Vercel. Redirect alternate production domains to the chosen domain through Vercel. The sitemap lists the public homepage and Why page. Share links carry their own canonical URL, text, and map image. Draft policy pages and Vercel previews carry a `noindex` directive, and preview robots files omit the sitemap announcement. Once the domain is live, verify the canonical URLs, submit `/sitemap.xml` in Google Search Console, and check homepage and purchase cards using their public URLs. [Google sitemap guidance](https://developers.google.com/search/docs/crawling-indexing/sitemaps/build-sitemap)
+Set `SITE_URL` to the final HTTPS domain once it is connected in Vercel. Redirect alternate production domains to the chosen domain through Vercel. The sitemap lists the public homepage, Why page, Terms & Conditions, and Content Policy. Share links carry their own canonical URL, text, and map image. Vercel previews carry a `noindex` directive, and preview robots files omit the sitemap announcement. Once the domain is live, verify the canonical URLs, submit `/sitemap.xml` in Google Search Console, and check homepage and purchase cards using their public URLs. [Google sitemap guidance](https://developers.google.com/search/docs/crawling-indexing/sitemaps/build-sitemap)
 
 Define launch day as the first day on the chosen domain after checkout, mobile review, and policy sign-off. Use the prior two weeks for testing and outreach.
 

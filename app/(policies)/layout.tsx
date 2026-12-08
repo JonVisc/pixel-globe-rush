@@ -1,10 +1,7 @@
-import type { Metadata } from "next";
 import Link from "next/link";
 import type { ReactNode } from "react";
 import BrandIdentity from "@/components/BrandIdentity";
 import SiteInfoLinks from "@/components/SiteInfoLinks";
-
-export const metadata: Metadata = { robots: { index: false } };
 
 export default function PolicyLayout({ children }: { children: ReactNode }) {
   return (

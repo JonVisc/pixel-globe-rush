@@ -1,16 +1,16 @@
-import type { Metadata } from "next";
 import Link from "next/link";
+import { pageMetadata } from "@/lib/site-metadata";
 
-export const metadata: Metadata = {
-  title: "Draft Content Policy | Pixel Globe Rush",
-  description: "The proposed content and moderation rules for pixels, statements, and linked websites."
-};
+export const metadata = pageMetadata({
+  path: "/content-policy",
+  title: "Content Policy | Pixel Globe Rush",
+  description: "The content and moderation rules for pixels, statements, and linked websites."
+});
 
 export default function ContentPolicyPage() {
   return (
     <>
       <h1>Content Policy</h1>
-      <p className="policy-draft">Draft for review. This policy is not in effect.</p>
 
       <h2>What the rules cover</h2>
       <p>These rules apply to pixel colors and patterns, statements, and linked websites. They apply after purchase as well, including edits, redirects, and changes to a linked page that make it violate this policy.</p>

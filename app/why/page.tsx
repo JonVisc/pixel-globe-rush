@@ -36,7 +36,7 @@ export default function WhyPage() {
         <p className="story-closing">Nothing revolutionary, but it aligns with my mindset of always learning, always improving and if I can apply it to something that people find interesting, I&apos;m glad you are along for the adventure. :-)</p>
         <div className="story-actions">
           <Link className="story-explore" href="/">Explore the globe</Link>
-          <Link href="/content-policy">Draft content policy</Link>
+          <Link href="/content-policy">Content Policy</Link>
         </div>
       </main>
     </div>
