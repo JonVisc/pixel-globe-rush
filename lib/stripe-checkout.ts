@@ -112,6 +112,26 @@ export async function readStripeSession(pool: Pool, { stripe, livemode }: Stripe
   return session;
 }
 
+async function createStripeSession(stripe: Stripe, params: Stripe.Checkout.SessionCreateParams, idempotencyKey: string) {
+  const directPayments = { ...params, managed_payments: { enabled: false } };
+  try {
+    return await stripe.checkout.sessions.create(directPayments, { idempotencyKey });
+  } catch (error) {
+    if (!(error instanceof Stripe.errors.StripeError) || error.rawType !== "idempotency_error") throw error;
+  }
+
+  // Replay the original parameters to recover a session that Stripe may have created before this change.
+  try {
+    return await stripe.checkout.sessions.create(params, { idempotencyKey });
+  } catch (error) {
+    if (!(error instanceof Stripe.errors.StripeInvalidRequestError) ||
+        !/^(?:\[req_\w+\] )?allowed_payment_method_types cannot be used with Managed Payments\b/.test(error.message)) throw error;
+  }
+
+  // Stripe confirmed the original request was rejected, so it is safe to use a separate, stable key.
+  return stripe.checkout.sessions.create(directPayments, { idempotencyKey: `${idempotencyKey}:direct-payments` });
+}
+
 export async function openStripeSession(pool: Pool, { stripe, livemode }: StripeConnection, order: PaymentOrder, origin: string) {
   const linked = await stripeCheckoutOrder(pool, order.id, livemode);
   if (!linked || linked.status !== "pending") return null;
@@ -121,9 +141,8 @@ export async function openStripeSession(pool: Pool, { stripe, livemode }: Stripe
   // Keep creation inside Stripe's idempotency window, even if its first response was lost.
   const expiresAt = Math.floor(linked.createdAt.getTime() / 1000) + 23 * 3600;
   if (expiresAt - Date.now() / 1000 < 1805) throw unknownPayment();
-  const session = await stripe.checkout.sessions.create({
+  const session = await createStripeSession(stripe, {
     mode: "payment",
-    managed_payments: { enabled: false },
     allowed_payment_method_types: ["card"],
     adaptive_pricing: { enabled: false },
     line_items: [{ quantity: order.amountCents / PIXEL_PRICE_CENTS,
@@ -134,7 +153,7 @@ export async function openStripeSession(pool: Pool, { stripe, livemode }: Stripe
     payment_intent_data: { capture_method: "manual", metadata: { [metadataKey]: order.id } },
     success_url: new URL("/?resume=stripe", origin).href,
     cancel_url: new URL("/?resume=stripe_cancel", origin).href
-  }, { idempotencyKey: `pgr:session:${order.id}` });
+  }, `pgr:session:${order.id}`);
   await bindStripeSession(pool, order, session, livemode);
   return session.status === "open" ? session.url : null;
 }

@@ -219,6 +219,60 @@ test("Stripe checkout separates deployment modes and requires an explicit live o
   assert.equal(stripeConnection(), null);
 });
 
+test("checkout recovers a legacy idempotency key without creating a duplicate session", postgresRequired, async (t) => {
+  for (const original of ["rejected", "created", "unknown"] as const) {
+    await t.test(original, async (scenario) => {
+      const pool = await isolatedDatabase(scenario);
+      const fake = stripeFixture(true);
+      const connection = { stripe: fake.stripe, livemode: true };
+      const buyer = { owner: randomUUID() };
+      await saveDraft(pool, buyer.owner, [[389 * COLUMNS + 1490, "#ff8b38"]], 0);
+      const order = await startCheckout(pool, stripePayments(pool, connection), buyer, randomUUID(), 1);
+      const key = `pgr:session:${order.id}`;
+      const keys: (string | undefined)[] = [];
+      const create = fake.stripe.checkout.sessions.create.bind(fake.stripe.checkout.sessions);
+      let originalParams: Stripe.Checkout.SessionCreateParams | undefined;
+      Object.assign(fake.stripe.checkout.sessions, {
+        async create(params: Stripe.Checkout.SessionCreateParams, options: Stripe.RequestOptions) {
+          keys.push(options.idempotencyKey);
+          const { managed_payments, ...legacyParams } = params;
+          if (options.idempotencyKey !== key) {
+            assert.deepEqual(params, { ...originalParams, managed_payments: { enabled: false } });
+            return create(params, options);
+          }
+          if (managed_payments) {
+            originalParams = legacyParams;
+            if (original === "created") await create(params, options);
+            throw new Stripe.errors.StripeIdempotencyError({ type: "idempotency_error", message: "The parameters changed" });
+          }
+          assert.deepEqual(params, originalParams);
+          if (original === "created") return fake.sessions.get("cs_live_1");
+          if (original === "unknown") {
+            throw new Stripe.errors.StripeConnectionError({ message: "Stripe connection timed out" });
+          }
+          throw new Stripe.errors.StripeInvalidRequestError({
+            message: "allowed_payment_method_types cannot be used with Managed Payments, which is enabled by default on your account.",
+            requestId: "req_fixture"
+          });
+        }
+      });
+
+      const open = () => openStripeSession(pool, connection, order, "https://www.pixelgloberush.com");
+      if (original === "unknown") {
+        await assert.rejects(open(), Stripe.errors.StripeConnectionError);
+        assert.deepEqual(keys, [key, key]);
+        assert.equal(fake.counts().createCount, 0);
+        return;
+      }
+      const url = await open();
+      assert.equal(url, "https://checkout.stripe.com/cs_live_1");
+      assert.equal(await open(), url);
+      assert.deepEqual(keys, original === "rejected" ? [key, key, `${key}:direct-payments`] : [key, key]);
+      assert.equal(fake.counts().createCount, 1);
+    });
+  }
+});
+
 test("Stripe reconciles a lost capture response, cancels an overlapping authorization, and retains reviewed pixels", postgresRequired, async (t) => {
   const pool = await isolatedDatabase(t);
   const fake = stripeFixture(false);
