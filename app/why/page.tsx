@@ -16,7 +16,7 @@ export default function WhyPage() {
         <Link className="brand" href="/" aria-label="Pixel Globe Rush home">
           <BrandIdentity />
         </Link>
-        <SiteInfoLinks onWhyPage />
+        <SiteInfoLinks currentPage="why" />
       </header>
       <main className="why-page story-page">
         <div className="story-intro">

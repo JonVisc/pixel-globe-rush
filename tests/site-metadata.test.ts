@@ -22,7 +22,7 @@ test("canonical URLs use the configured HTTPS origin and preview robots omit the
   const page = pageMetadata({ path: "/why", title: "Why", description: "About us" });
   assert.equal(String(page.alternates?.canonical), "https://custom.example/why");
   assert.deepEqual(sitemap().map(({ url }) => url), ["https://custom.example", "https://custom.example/why",
-    "https://custom.example/purchase-terms", "https://custom.example/content-policy"]);
+    "https://custom.example/learnings", "https://custom.example/purchase-terms", "https://custom.example/content-policy"]);
   assert.equal(robots().sitemap, "https://custom.example/sitemap.xml");
 
   process.env.VERCEL_ENV = "preview";

@@ -52,8 +52,30 @@ button { font: inherit; color: inherit; }
 .story-actions { display: flex; flex-wrap: wrap; align-items: center; gap: 12px 20px; margin-top: 28px; }
 .story-actions .story-explore { padding: 8px 14px; border-radius: 6px; background: #9fd8fb; color: #071725; font-weight: 800; text-decoration: none; }
 .story-actions .story-explore:hover { background: #ccecff; }
+.learnings-page .story-intro { max-width: none; }
+.learnings-page .story-intro h1 { text-wrap: balance; }
+.learnings-page .story-intro p { max-width: 680px; }
+.learnings-layout { display: grid; grid-template-columns: 170px minmax(0, 1fr); gap: clamp(24px, 4vw, 48px); margin-top: 40px; }
+.learnings-nav { position: sticky; top: 20px; align-self: start; display: grid; gap: 4px; border-inline-start: 1px solid var(--line); }
+.learnings-nav a { display: flex; align-items: center; min-height: 36px; padding-inline: 14px; font-size: 14px; text-decoration: none; }
+.learnings-nav a:hover { text-decoration: underline; }
+.learnings-sections section + section { margin-top: 34px; padding-top: 28px; border-top: 1px solid var(--line); }
+.learnings-sections h2 { margin: 0 0 12px; scroll-margin-top: 24px; font-size: clamp(22px, 3vw, 30px); line-height: 1.25; letter-spacing: -.025em; }
+.learnings-sections code { color: var(--text); font: .92em var(--mono); overflow-wrap: anywhere; }
+.learnings-benchmark { margin: 22px 0; padding: clamp(12px, 3vw, 22px); border: 1px solid var(--line); border-radius: 12px; background: #0f1b2b; }
+.learnings-benchmark table { width: 100%; border-collapse: collapse; line-height: 1.4; }
+.learnings-benchmark caption { padding-bottom: 12px; text-align: start; font-weight: 800; }
+.learnings-benchmark :is(th, td) { padding: 10px 4px; border-bottom: 1px solid var(--line); text-align: start; }
+.learnings-benchmark tbody th { font-weight: 600; }
+.learnings-benchmark td { font-variant-numeric: tabular-nums; white-space: nowrap; }
+.learnings-benchmark :is(th, td):last-child { color: var(--cyan); }
+.learnings-benchmark figcaption { margin-top: 12px; color: var(--muted); font-size: 13px; }
 @media (max-width: 640px) {
   .story-sections { grid-template-columns: 1fr; }
+  .learnings-layout { grid-template-columns: minmax(0, 1fr); margin-top: 24px; }
+  .learnings-nav { position: static; grid-template-columns: repeat(2, minmax(0, 1fr)); padding-block: 4px; border-inline-start: 0; border-block: 1px solid var(--line); }
+  .learnings-nav a { min-height: 44px; padding-inline: 0; }
+  .learnings-benchmark table { font-size: 14px; }
 }
 .view-switch { display: flex; gap: 4px; padding: 4px; border: 1px solid var(--line); border-radius: 8px; }
 .view-switch button, .map-tools button { cursor: pointer; border: 1px solid transparent; border-radius: 4px; background: transparent; padding: 7px 12px; font-size: 12px; white-space: nowrap; }

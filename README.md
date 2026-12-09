@@ -44,7 +44,7 @@ Choose **Shareable Link** in the confirmation dialog or on a pixel you own to co
 
 ## Search and share metadata
 
-Set `SITE_URL` on Vercel to the final HTTPS origin when the launch domain is ready. The app falls back to Vercel’s production URL or the project’s `vercel.app` address. The homepage, Why page, Terms & Conditions, and Content Policy appear in `/sitemap.xml`. Confirmed purchase links provide their own canonical URLs and map previews. Preview deployments use `noindex`.
+Set `SITE_URL` on Vercel to the final HTTPS origin when the launch domain is ready. The app falls back to Vercel’s production URL or the project’s `vercel.app` address. The homepage, Why, Learnings, Terms & Conditions, and Content Policy appear in `/sitemap.xml`. Confirmed purchase links provide their own canonical URLs and map previews. Preview deployments use `noindex`.
 
 ## PostgreSQL setup
 

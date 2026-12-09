@@ -18,12 +18,12 @@ test("public pages expose canonical metadata, a sitemap, and share images", asyn
   expect(await robots.text()).toContain(`Sitemap: ${origin}/sitemap.xml`);
   const sitemap = await request.get("/sitemap.xml");
   const urls = [...(await sitemap.text()).matchAll(/<loc>([^<]+)<\/loc>/g)].map((match) => match[1]);
-  expect(urls).toEqual([origin, `${origin}/why`, `${origin}/purchase-terms`, `${origin}/content-policy`]);
+  expect(urls).toEqual([origin, `${origin}/why`, `${origin}/learnings`, `${origin}/purchase-terms`, `${origin}/content-policy`]);
 
-  for (const path of ["/purchase-terms", "/content-policy"]) {
-    const policy = await request.get(path, { headers });
-    expect(policy.ok()).toBe(true);
-    expect(await policy.text()).toContain(`rel="canonical" href="${origin}${path}"`);
+  for (const path of ["/learnings", "/purchase-terms", "/content-policy"]) {
+    const document = await request.get(path, { headers });
+    expect(document.ok()).toBe(true);
+    expect(await document.text()).toContain(`rel="canonical" href="${origin}${path}"`);
   }
 
   const image = await request.get("/social-image");
