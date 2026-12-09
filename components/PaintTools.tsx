@@ -164,13 +164,13 @@ export function DrawingReview({ mock, confirmMock, simulation, stripe, painted, 
   }, [held, mock]);
 
   return (
-    <dialog className="drawing-review" ref={dialog}
+    <dialog className={confirmed ? "drawing-review is-confirmed" : "drawing-review"} ref={dialog}
       aria-labelledby="drawing-title" onCancel={close}>
       <div className="drawing-review-header">
-        <h2 id="drawing-title">{confirmed ? "Drawing confirmed" : held ? (mock ? "Mock checkout ready" : "Previous reservation") :
+        <h2 id="drawing-title">{confirmed ? "Pixel Purchase Confirmed!" : held ? (mock ? "Mock checkout ready" : "Previous reservation") :
           activeCheckout ? stripe ? (securing ? "Confirming your purchase…" : "Stripe checkout") : "Simulated checkout" :
             "Review drawing"}</h2>
-        <CloseButton label="Close drawing review" tone="red" onClick={close} />
+        <CloseButton label="Close drawing review" tone={confirmed ? "neutral" : "red"} onClick={close} />
       </div>
       {colors.size > 0 && !activeCheckout && (
         <ul className="drawing-colors" aria-label="Pixels by color">
@@ -192,8 +192,10 @@ export function DrawingReview({ mock, confirmMock, simulation, stripe, painted, 
       {stripe && !confirmed && <p className="paint-note">Stripe sandbox. Use a Stripe test card to try checkout.</p>}
       {problem && <p className="paint-note" role="alert">{problem}</p>}
       {hasOverlap && <DraftOverlapNotice />}
-      {confirmed && <p className="paint-note">{mock ? "The colors are locked for this mock session." : "Payment was confirmed and the colors are permanently locked."}</p>}
-      {confirmed && <CopyPurchaseLink key={drawing.id} code={purchaseShareCode(drawing.id)} />}
+      {confirmed && <p className="paint-note">
+        {mock ? "The colors are locked for this mock session." : "Congratulations on your Pixel Globe Rush purchase! The pixels are yours to personalize with a description and a link. Use the shareable link below to show them off."}
+      </p>}
+      {confirmed && <CopyPurchaseLink key={drawing.id} code={purchaseShareCode(drawing.id)} showUrl />}
       {!mock && !simulation && !stripe && !confirmed && <p className="paint-note">Online checkout is still in development.</p>}
       {securing && <p className="paint-note">The selected pixels are being secured. Check the payment status to continue.</p>}
       {simulation && checkout && <label className="simulation-outcome">
@@ -236,7 +238,7 @@ export function DrawingReview({ mock, confirmMock, simulation, stripe, painted, 
         {stripe && activeCheckout && <Button className="panel-dismiss" disabled={busy} onClick={() => stripe("PATCH", drawing.id)}>Check payment status</Button>}
         {stripe && checkout && <Button className="panel-dismiss" disabled={busy} onClick={() => stripe("DELETE", drawing.id)}>Cancel checkout</Button>}
         {ready && !frozen && prepareSignIn && count > 0 && <BuyerSignInButton prepare={prepareSignIn} />}
-        <Button className="panel-dismiss" tone={confirmed ? "red" : "neutral"} onClick={close}>
+        <Button className="panel-dismiss" onClick={close}>
           {frozen ? "Close" : "Keep painting"}
         </Button>
       </div>

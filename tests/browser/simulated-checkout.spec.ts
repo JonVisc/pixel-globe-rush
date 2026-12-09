@@ -31,7 +31,7 @@ test("a simulated payment can resume after reload without publishing before capt
   await paint.click();
   await checkout.click();
   await review.getByRole("button", { name: "Check simulated payment" }).click();
-  await expect(page.getByRole("dialog", { name: "Drawing confirmed" })).toBeVisible();
+  await expect(page.getByRole("dialog", { name: "Pixel Purchase Confirmed!" })).toBeVisible();
   await expect.poll(async () => (await (await page.request.get("/api/pixels")).json()).pixels).toEqual([[index, "#ff8b38"]]);
   const { bands } = await (await page.request.get("/api/pixels/feed")).json();
   expect(bands).toHaveLength(1);

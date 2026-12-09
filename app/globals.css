@@ -134,7 +134,11 @@ button { font: inherit; color: inherit; }
 .pixel-content-actions [type="submit"] { background: #9fd8fb; color: #071725; font-weight: 750; }
 .pixel-content-actions [type="submit"]:hover:enabled { background: #ccecff; }
 .purchase-link { display: flex; align-items: center; flex-wrap: wrap; gap: 8px; margin-top: 8px; font-size: 12px; }
-.purchase-link input { width: 100%; padding: 7px; border: 1px solid var(--line); border-radius: 5px; background: #08111e; color: var(--text); }
+.purchase-link-actions { display: flex; align-items: center; flex-wrap: wrap; gap: 8px; }
+.purchase-link :is(input, textarea) { width: 100%; padding: 7px; border: 1px solid var(--line); border-radius: 5px; background: #08111e; color: var(--text); }
+.purchase-link-with-url { display: grid; gap: 10px; }
+.purchase-link-with-url label { display: grid; gap: 5px; min-width: 0; font-weight: 700; }
+.purchase-link-with-url textarea { padding: 10px; font: 12px/1.5 var(--mono); resize: none; overflow-wrap: anywhere; }
 .pixel-content-editor label { display: grid; gap: 5px; margin-top: 10px; font-size: 12px; }
 .pixel-content-editor :is(textarea, input) { width: 100%; padding: 7px; border: 1px solid var(--line); border-radius: 5px; background: #08111e; color: var(--text); font: inherit; }
 .pixel-content-editor textarea { resize: vertical; }
@@ -260,6 +264,18 @@ button.ui-button[data-tone="red"]:hover:enabled {
   border: 1px solid var(--line); border-radius: 5px; background: #142437; font-size: 12px;
 }
 .drawing-actions button:disabled { cursor: default; opacity: .45; }
+.drawing-review.is-confirmed {
+  --line: #365d49; --cyan: #9de6b7; --text: #ecfaf1; --muted: #bdd8c7;
+  background: #10261c; border-color: #4d8463;
+}
+.is-confirmed h2 { color: var(--cyan); }
+.is-confirmed .panel-close, .is-confirmed .drawing-actions .panel-dismiss { background: #1a3627; }
+.is-confirmed .panel-close { flex: none; }
+.is-confirmed .panel-close:hover, .is-confirmed .drawing-actions .panel-dismiss:hover { background: #274a36; }
+.is-confirmed .purchase-link-with-url { margin: 16px 0 12px; }
+.is-confirmed .purchase-link textarea { background: #0b1c14; }
+.is-confirmed .purchase-link button { padding: 8px 12px; background: var(--cyan); border-color: transparent; color: #0c2517; font-weight: 800; }
+.is-confirmed .purchase-link button:hover { background: #b9f3cb; }
 .simulation-outcome { display: grid; gap: 4px; margin-bottom: 10px; font-size: 12px; }
 .simulation-outcome select { padding: 7px; border: 1px solid var(--line); border-radius: 5px; background: #142437; color: var(--text); }
 
@@ -290,6 +306,7 @@ button.ui-button[data-tone="red"]:hover:enabled {
   .drawing-review { max-height: calc(100dvh - env(safe-area-inset-top) - env(safe-area-inset-bottom) - 28px); }
   .drawing-review:not(.paint-prompt) { overscroll-behavior: contain; }
   .pixel-content-editor :is(textarea, input) { font-size: 16px; }
+  .purchase-link-with-url textarea { font-size: 16px; }
 }
 
 @media (max-width: 390px) {

@@ -29,12 +29,15 @@ test("a buyer can copy their confirmed purchase link and an anonymous visitor ca
     await context.grantPermissions(["clipboard-read", "clipboard-write"]);
     await page.getByRole("button", { name: "Paint", exact: true }).click();
     await page.getByRole("button", { name: "Checkout", exact: true }).click();
-    await expect(page.getByRole("button", { name: "Shareable Link" })).toHaveCount(0);
+    await expect(page.getByRole("button", { name: "Copy Shareable Link" })).toHaveCount(0);
     await page.getByRole("button", { name: "Confirm mock payment" }).click();
-    await page.getByRole("button", { name: "Shareable Link" }).click();
+    const field = page.getByRole("textbox", { name: "Shareable Link", exact: true });
+    await expect(field).toHaveValue(new URL(path, baseURL).href);
+    await expect(field).toHaveJSProperty("readOnly", true);
+    await page.getByRole("button", { name: "Copy Shareable Link" }).click();
     await expect(page.getByText("Link copied", { exact: true })).toBeVisible();
     const url = await page.evaluate(() => navigator.clipboard.readText());
-    expect(new URL(url).pathname).toBe(path);
+    expect(url).toBe(await field.inputValue());
 
     async function previewHead(target: string) {
       const response = await visitor.request.get(target, { headers: { "User-Agent": "facebookexternalhit/1.1" } });
