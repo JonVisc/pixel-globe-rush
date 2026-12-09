@@ -9,7 +9,7 @@ export const OWNER_GROUP_COLOR = "#72defa";
 export const SEARCH_AREA_COLOR = "#ff3b48";
 
 export type PixelContent = { statement: string; websiteUrl: string };
-export type PixelHighlights = { matching: number[]; other: number[]; search?: PixelOutline };
+export type PixelHighlights = { matching: number[]; other: number[]; search?: PixelOutline; purchaseOutline?: PixelOutline };
 export type OwnedPixelSelection = PixelHighlights & {
   ownerPublicId: string;
   content: PixelContent | null;

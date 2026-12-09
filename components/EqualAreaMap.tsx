@@ -234,7 +234,7 @@ export default function EqualAreaMap({ selected, onSelect, offset, painted, pixe
     if (highlights) {
       const groups = [
         { indices: highlights.other, color: OWNER_GROUP_COLOR },
-        { indices: highlights.matching, color: CONTENT_GROUP_COLOR }
+        { indices: highlights.purchaseOutline ? [] : highlights.matching, color: CONTENT_GROUP_COLOR }
       ];
       context.lineWidth = 1.5;
       for (const { indices, color } of groups) {
@@ -249,15 +249,19 @@ export default function EqualAreaMap({ selected, onSelect, offset, painted, pixe
           }
         }
       }
-      if (highlights.search?.size) {
+      for (const { outline, color } of [
+        { outline: highlights.purchaseOutline, color: CONTENT_GROUP_COLOR },
+        { outline: highlights.search, color: SEARCH_AREA_COLOR }
+      ]) {
+        if (!outline?.size) continue;
         context.save();
-        context.strokeStyle = SEARCH_AREA_COLOR;
+        context.strokeStyle = color;
         context.lineWidth = 2.5;
         context.lineCap = "round";
         context.beginPath();
         for (let tile = firstTile; tile <= lastTile; tile++) {
           const tileLeft = left + tile * worldWidth;
-          for (const [index, edges] of highlights.search) {
+          for (const [index, edges] of outline) {
             const x = tileLeft + (index % COLUMNS) * dx;
             const y = top + Math.floor(index / COLUMNS) * dy;
             if (x + dx < 0 || x >= width || y + dy < 0 || y >= height) continue;

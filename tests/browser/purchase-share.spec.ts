@@ -1,6 +1,7 @@
 import { expect, test } from "@playwright/test";
 import type { APIRequestContext } from "@playwright/test";
 import { COLUMNS } from "@/lib/pixel-grid";
+import { CONTENT_GROUP_COLOR } from "@/lib/pixel-content";
 import { purchaseShareCode } from "@/lib/purchase-share";
 
 async function reserve(request: APIRequestContext, indices: number[]) {
@@ -87,37 +88,50 @@ test("a buyer can copy their confirmed purchase link and an anonymous visitor ca
   }
 });
 
-test("a shared purchase fits disconnected pixels on both sides of the antimeridian", async ({ page }) => {
+test("a shared purchase outlines its groups across the antimeridian without interior edges", async ({ page }) => {
   const row = 665;
-  const indices = [row * COLUMNS, (row + 3) * COLUMNS + COLUMNS - 1, (row + 7) * COLUMNS + COLUMNS - 1];
+  const indices = [row * COLUMNS, (row + 1) * COLUMNS - 1, (row + 4) * COLUMNS - 1, (row + 8) * COLUMNS - 1];
   const id = await reserve(page.request, indices);
   expect((await page.request.patch("/api/drawing/hold", { data: { id } })).ok()).toBe(true);
-  await page.addInitScript(() => {
-    const strokeRect = CanvasRenderingContext2D.prototype.strokeRect;
-    CanvasRenderingContext2D.prototype.strokeRect = function(x, y, width, height) {
-      if (this.canvas.className === "map-canvas" && this.strokeStyle === "#ffdd85") {
-        const previous = Number(this.canvas.dataset.highlightCount ?? 0);
-        this.canvas.dataset.highlightCount = String(previous + 1);
+  const shaderErrors: string[] = [];
+  page.on("console", (message) => {
+    if (message.type() === "error" && /shader error/i.test(message.text())) shaderErrors.push(message.text());
+  });
+  await page.addInitScript((outlineColor) => {
+    const lineTo = CanvasRenderingContext2D.prototype.lineTo;
+    CanvasRenderingContext2D.prototype.lineTo = function(x, y) {
+      if (this.canvas.className === "map-canvas" && this.strokeStyle === outlineColor) {
+        const previous = Number(this.canvas.dataset.outlineSegments ?? 0);
+        this.canvas.dataset.outlineSegments = String(previous + 1);
         if (x > this.canvas.clientWidth * 0.3 && x < this.canvas.clientWidth * 0.7) {
           this.canvas.dataset.highlightCentered = "true";
         }
       }
+      lineTo.call(this, x, y);
+    };
+    const strokeRect = CanvasRenderingContext2D.prototype.strokeRect;
+    CanvasRenderingContext2D.prototype.strokeRect = function(x, y, width, height) {
+      if (this.canvas.className === "map-canvas" && this.strokeStyle === outlineColor) this.canvas.dataset.outlinedCell = "true";
       strokeRect.call(this, x, y, width, height);
     };
     const clearRect = CanvasRenderingContext2D.prototype.clearRect;
     CanvasRenderingContext2D.prototype.clearRect = function(x, y, width, height) {
       if (this.canvas.className === "map-canvas") {
-        delete this.canvas.dataset.highlightCount;
+        delete this.canvas.dataset.outlineSegments;
+        delete this.canvas.dataset.outlinedCell;
         delete this.canvas.dataset.highlightCentered;
       }
       clearRect.call(this, x, y, width, height);
     };
-  });
+  }, CONTENT_GROUP_COLOR);
   expect((await page.goto(`/s/${purchaseShareCode(id)}`))?.status()).toBe(200);
   await expect(page.locator(".globe-wrap canvas")).toBeVisible({ timeout: 15_000 });
   await page.getByRole("button", { name: "Equal-area map" }).click();
   const map = page.locator(".map-canvas");
-  await expect(map).toHaveAttribute("data-highlight-count", "3");
+  // The adjacent pair contributes six edges across the seam. The two islands contribute four each.
+  await expect(map).toHaveAttribute("data-outline-segments", "14");
+  await expect(map).not.toHaveAttribute("data-outlined-cell", "true");
   await expect(map).toHaveAttribute("data-highlight-centered", "true");
   await expect(page.getByRole("button", { name: "Zoom out" })).toBeEnabled();
+  expect(shaderErrors).toEqual([]);
 });

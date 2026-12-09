@@ -98,7 +98,7 @@ export default function GlobeWorkspace({ sharedPixels, origin }: { sharedPixels?
   const purchase = useMemo(() => {
     if (!sharedPixels) return undefined;
     const indices = sharedPixels.map(([index]) => index);
-    return { indices, frame: framePixelArea(indices) };
+    return { indices, outline: indices.length > 1 ? outlinePixels(indices) : undefined, frame: framePixelArea(indices) };
   }, [sharedPixels]);
   const searchArea = useMemo(() => {
     if (!searchedPlace) return undefined;
@@ -116,8 +116,8 @@ export default function GlobeWorkspace({ sharedPixels, origin }: { sharedPixels?
   const highlights = useMemo(() => {
     const search = searchArea?.outline;
     if (!editingHere) {
-      const owned = purchase ? { matching: purchase.indices, other: [] } : ownedSelection;
-      return search ? { matching: owned?.matching ?? [], other: owned?.other ?? [], search } : owned ?? undefined;
+      if (purchase) return { matching: purchase.indices, other: [], purchaseOutline: purchase.outline, search };
+      return search ? { matching: ownedSelection?.matching ?? [], other: ownedSelection?.other ?? [], search } : ownedSelection ?? undefined;
     }
     const chosen = new Set(editingHere.indices);
     return { matching: editingHere.indices, other: [...ownedIndices].filter((index) => !chosen.has(index)), search };

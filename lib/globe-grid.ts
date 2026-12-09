@@ -1,4 +1,4 @@
-import { CanvasTexture, DataTexture, LinearFilter, MeshPhongMaterial, RedFormat, SRGBColorSpace } from "three";
+import { CanvasTexture, DataTexture, LinearFilter, MeshPhongMaterial, RGFormat, SRGBColorSpace } from "three";
 import { drawLand } from "@/lib/land";
 import type { loadLand } from "@/lib/land";
 import { pixelRgb, WATER_TINT } from "@/lib/pixel-paint";
@@ -64,9 +64,10 @@ export function createGlobeSurface(land: Land) {
   const overviewPaintBytes = new Uint8Array(PIXEL_OVERVIEW_COLUMNS * PIXEL_OVERVIEW_ROWS * 4);
   const overviewPaintMap = new DataTexture(overviewPaintBytes, PIXEL_OVERVIEW_COLUMNS, PIXEL_OVERVIEW_ROWS);
   const hasPaintOverview = { value: false };
-  const highlightBytes = new Uint8Array(PAINT_TEXTURE_WIDTH * PAINT_TEXTURE_HEIGHT);
-  const highlightMap = new DataTexture(highlightBytes, PAINT_TEXTURE_WIDTH, PAINT_TEXTURE_HEIGHT, RedFormat);
+  const highlightBytes = new Uint8Array(PAINT_TEXTURE_WIDTH * PAINT_TEXTURE_HEIGHT * 2);
+  const highlightMap = new DataTexture(highlightBytes, PAINT_TEXTURE_WIDTH, PAINT_TEXTURE_HEIGHT, RGFormat);
   const hasGroups = { value: false };
+  const hasPurchaseOutline = { value: false };
   let lastPaint: PaintedPixels = new Map();
   const selectedCell = { value: { x: -1, y: -1 } };
   const selectedDirection = { value: { x: 0, y: 0, z: 0 } };
@@ -80,6 +81,7 @@ export function createGlobeSurface(land: Land) {
     shader.uniforms.hasPaintOverview = hasPaintOverview;
     shader.uniforms.highlightMap = { value: highlightMap };
     shader.uniforms.hasGroups = hasGroups;
+    shader.uniforms.hasPurchaseOutline = hasPurchaseOutline;
     shader.uniforms.selectedCell = selectedCell;
     shader.uniforms.selectedDirection = selectedDirection;
     shader.uniforms.coastMap = { value: detail.texture };
@@ -99,6 +101,7 @@ export function createGlobeSurface(land: Land) {
         uniform bool hasPaintOverview;
         uniform sampler2D highlightMap;
         uniform bool hasGroups;
+        uniform bool hasPurchaseOutline;
         uniform vec2 selectedCell;
         uniform vec3 selectedDirection;
         uniform sampler2D coastMap;
@@ -110,6 +113,14 @@ export function createGlobeSurface(land: Land) {
           vec2 visible = 1.0 - smoothstep(vec2(stepSize / 8.0), vec2(stepSize / 3.0), pixel);
           vec2 line = (1.0 - smoothstep(vec2(0.15), vec2(1.0), edge)) * visible;
           return max(line.x, line.y);
+        }
+
+        float outlineWeight(int edges, vec2 nearEdge, vec2 farEdge) {
+          float distanceToEdge = min(
+            min((edges & ${PIXEL_EDGE.west}) != 0 ? nearEdge.x : 4.0, (edges & ${PIXEL_EDGE.east}) != 0 ? farEdge.x : 4.0),
+            min((edges & ${PIXEL_EDGE.north}) != 0 ? nearEdge.y : 4.0, (edges & ${PIXEL_EDGE.south}) != 0 ? farEdge.y : 4.0)
+          );
+          return 1.0 - smoothstep(1.5, 2.5, distanceToEdge);
         }`)
       .replace("#include <map_fragment>", `
         #include <map_fragment>
@@ -164,24 +175,21 @@ export function createGlobeSurface(land: Land) {
         float border = 1.0 - smoothstep(0.0, 1.25, min(edge.x, edge.y));
         int group = 0;
         if (hasGroups) {
-          int flags = int(round(texelFetch(highlightMap, texel, 0).r * 255.0));
-          group = flags >> 4;
-          if (group > 0) {
-            vec3 groupColor = group == 2
-              ? vec3(${pixelRgb(CONTENT_GROUP_COLOR).join(".0, ")}.0) / 255.0
-              : vec3(${pixelRgb(OWNER_GROUP_COLOR).join(".0, ")}.0) / 255.0;
+          ivec2 flags = ivec2(round(texelFetch(highlightMap, texel, 0).rg * 255.0));
+          group = flags.r >> 4;
+          vec3 contentColor = vec3(${pixelRgb(CONTENT_GROUP_COLOR).join(".0, ")}.0) / 255.0;
+          if (group > 0 && !(hasPurchaseOutline && group == 2)) {
+            vec3 groupColor = group == 2 ? contentColor : vec3(${pixelRgb(OWNER_GROUP_COLOR).join(".0, ")}.0) / 255.0;
             outgoingLight = mix(outgoingLight, sRGBTransferEOTF(vec4(groupColor, 1.0)).rgb, mix(0.07, 0.82, border));
           }
-          if ((flags & 15) != 0) {
+          int searchEdges = flags.r & 15;
+          if (flags.g != 0 || searchEdges != 0) {
             vec2 withinCell = fract(cell);
             vec2 nearEdge = withinCell / pixel;
             vec2 farEdge = (1.0 - withinCell) / pixel;
-            float distanceToEdge = min(
-              min((flags & ${PIXEL_EDGE.west}) != 0 ? nearEdge.x : 4.0, (flags & ${PIXEL_EDGE.east}) != 0 ? farEdge.x : 4.0),
-              min((flags & ${PIXEL_EDGE.north}) != 0 ? nearEdge.y : 4.0, (flags & ${PIXEL_EDGE.south}) != 0 ? farEdge.y : 4.0)
-            );
+            outgoingLight = mix(outgoingLight, sRGBTransferEOTF(vec4(contentColor, 1.0)).rgb, outlineWeight(flags.g, nearEdge, farEdge));
             vec3 searchColor = vec3(${pixelRgb(SEARCH_AREA_COLOR).join(".0, ")}.0) / 255.0;
-            outgoingLight = mix(outgoingLight, sRGBTransferEOTF(vec4(searchColor, 1.0)).rgb, 1.0 - smoothstep(1.5, 2.5, distanceToEdge));
+            outgoingLight = mix(outgoingLight, sRGBTransferEOTF(vec4(searchColor, 1.0)).rgb, outlineWeight(searchEdges, nearEdge, farEdge));
           }
         }
         float highlight = all(equal(floor(cell), selectedCell)) ? mix(group > 0 ? 0.0 : 0.26, 0.95, border) : 0.0;
@@ -231,13 +239,15 @@ export function createGlobeSurface(land: Land) {
       hasPaint.value = pixels.size > 0;
     },
     highlight(groups?: PixelHighlights) {
-      hasGroups.value = Boolean(groups?.matching.length || groups?.other.length || groups?.search?.size);
+      hasPurchaseOutline.value = Boolean(groups?.purchaseOutline);
+      hasGroups.value = Boolean(groups?.matching.length || groups?.other.length || groups?.search?.size || groups?.purchaseOutline?.size);
       if (!groups) return;
       highlightBytes.fill(0);
-      // The low four bits encode the search perimeter, and the upper bits encode ownership.
-      for (const [index, edges] of groups.search ?? []) highlightBytes[index] = edges;
-      for (const index of groups.other) highlightBytes[index] |= OTHER_OWNER_FLAG;
-      for (const index of groups.matching) highlightBytes[index] = (highlightBytes[index] & 15) | MATCHING_CONTENT_FLAG;
+      // Red stores the search edges and ownership flags. Green stores shared-purchase edges.
+      for (const [index, edges] of groups.search ?? []) highlightBytes[index * 2] = edges;
+      for (const index of groups.other) highlightBytes[index * 2] |= OTHER_OWNER_FLAG;
+      for (const index of groups.matching) highlightBytes[index * 2] = (highlightBytes[index * 2] & 15) | MATCHING_CONTENT_FLAG;
+      for (const [index, edges] of groups.purchaseOutline ?? []) highlightBytes[index * 2 + 1] = edges;
       highlightMap.needsUpdate = true;
     },
     select(col: number, row: number, direction: Direction) {

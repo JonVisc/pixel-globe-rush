@@ -53,7 +53,8 @@ export default function PixelGlobe({ onSelect, selected, offset, painted, pixelO
   const aspect = dimensions.width / Math.max(1, dimensions.height);
   // Fit the default 50° perspective camera to the narrower viewport dimension.
   const overviewAltitude = Math.hypot(1, 1 / (Math.min(0.86, 0.9 * Math.max(aspect, 0.01)) * Math.tan(25 * Math.PI / 180))) - 1;
-  const showAreaMarkers = !!focusArea && highlights?.matching === focusArea.indices && focusArea.frame.globe.angle > 0.03;
+  const showAreaMarkers = !!focusArea && !highlights?.purchaseOutline &&
+    highlights?.matching === focusArea.indices && focusArea.frame.globe.angle > 0.03;
 
   const centerGlobe = useCallback((lat: number, lng: number) => {
     const globe = globeRef.current;
