@@ -1,9 +1,9 @@
 import type { Pool } from "pg";
-import type Stripe from "stripe";
+import type { StripeConnection } from "@/lib/stripe-checkout";
 import { transaction } from "@/lib/postgres";
-import { stripeAttempt, stripeObjectId, STRIPE_SANDBOX_PROVIDER } from "@/lib/stripe-checkout";
+import { stripeAttempt, stripeObjectId, stripeProvider } from "@/lib/stripe-checkout";
 
-export async function releaseSandboxStripeReview(pool: Pool, stripe: Stripe, reviewId: string, operator: string) {
+export async function releaseStripeReview(pool: Pool, { stripe, livemode }: StripeConnection, reviewId: string, operator: string) {
   const kind = reviewId.startsWith("re_") ? "refund" : reviewId.startsWith("dp_") ? "dispute" : null;
   const reviewer = operator.trim();
   if (!kind || !/^\w+$/.test(reviewId) || !reviewer || reviewer.length > 120) {
@@ -19,10 +19,10 @@ export async function releaseSandboxStripeReview(pool: Pool, stripe: Stripe, rev
        FROM stripe_payment_reviews review JOIN stripe_checkouts stripe ON stripe.payment_attempt_id = review.payment_attempt_id
        JOIN payment_attempts attempt ON attempt.id = stripe.payment_attempt_id
        JOIN pixel_drawings drawing ON drawing.id = attempt.drawing_id
-       WHERE NOT review.livemode AND NOT stripe.livemode AND review.review_type = $1 AND review.stripe_object_id = $2
+       WHERE review.livemode = $4 AND stripe.livemode = $4 AND review.review_type = $1 AND review.stripe_object_id = $2
          AND attempt.provider = $3 AND attempt.status = 'succeeded'
-       FOR UPDATE OF attempt, review`, [kind, reviewId, STRIPE_SANDBOX_PROVIDER]);
-    if (!saved?.intent || !saved.charge) throw new Error("The review is not linked to a verified sandbox purchase.");
+       FOR UPDATE OF attempt, review`, [kind, reviewId, stripeProvider(livemode), livemode]);
+    if (!saved?.intent || !saved.charge) throw new Error("The review is not linked to a verified Stripe purchase.");
     if (saved.disposition === "released") return 0;
     if (!["open", "release_approved"].includes(saved.disposition)) throw new Error("This review does not permit release.");
     const [review, intent] = await Promise.all([
@@ -30,7 +30,7 @@ export async function releaseSandboxStripeReview(pool: Pool, stripe: Stripe, rev
       stripe.paymentIntents.retrieve(saved.intent)
     ]);
     const outcome = kind === "refund" ? "succeeded" : "lost";
-    if (("livemode" in review && review.livemode) || intent.livemode || intent.status !== "succeeded" ||
+    if (("livemode" in review && review.livemode !== livemode) || intent.livemode !== livemode || intent.status !== "succeeded" ||
         stripeAttempt(intent.metadata) !== saved.id || intent.amount_received !== saved.amount ||
         intent.currency.toUpperCase() !== saved.currency || stripeObjectId(intent.latest_charge) !== saved.charge ||
         stripeObjectId(review.charge) !== saved.charge ||
@@ -49,7 +49,7 @@ export async function releaseSandboxStripeReview(pool: Pool, stripe: Stripe, rev
     await client.query(
       `UPDATE stripe_payment_reviews SET stripe_outcome = $3, disposition = 'released', reviewed_by = $4,
          reviewed_at = clock_timestamp(), released_at = clock_timestamp()
-       WHERE NOT livemode AND review_type = $1 AND stripe_object_id = $2`, [kind, reviewId, outcome, reviewer]);
+       WHERE livemode = $5 AND review_type = $1 AND stripe_object_id = $2`, [kind, reviewId, outcome, reviewer, livemode]);
     return deleted.rowCount;
   });
 }

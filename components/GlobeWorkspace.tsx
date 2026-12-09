@@ -513,6 +513,7 @@ export default function GlobeWorkspace({ sharedPixels, origin }: { sharedPixels?
               input.end();
               database.changeCheckout(action, id, scenario);
             } : undefined}
+            stripeMode={database.stripeCheckout}
             stripe={database.stripeCheckout ? (action, id) => {
               input.end();
               setReturnedFromStripe(false);

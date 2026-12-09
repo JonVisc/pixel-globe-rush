@@ -33,7 +33,7 @@ export function useDrawingDatabase(
   const [status, setStatus] = useState<DatabaseStatus>("loading");
   const [mock, setMock] = useState(false);
   const [simulatedCheckout, setSimulatedCheckout] = useState(false);
-  const [stripeCheckout, setStripeCheckout] = useState(false);
+  const [stripeCheckout, setStripeCheckout] = useState<DraftState["stripeCheckout"]>();
   const [requireSignIn, setRequireSignIn] = useState(false);
   const [signedIn, setSignedIn] = useState(false);
   const [drawing, setDrawing] = useState<Drawing | null>(null);
@@ -127,7 +127,7 @@ export function useDrawingDatabase(
       if (draft.account) selectAccountStorage(draft.account.publicId, linking);
       setMock(Boolean(draft.mock));
       setSimulatedCheckout(Boolean(draft.simulatedCheckout));
-      setStripeCheckout(Boolean(draft.stripeCheckout));
+      setStripeCheckout(draft.stripeCheckout);
       setRequireSignIn(Boolean(draft.requireSignIn));
       setSignedIn(Boolean(draft.account));
       ready.current = true;

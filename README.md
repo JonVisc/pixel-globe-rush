@@ -36,7 +36,7 @@ While painting or reviewing a saved draft, you’ll see a private notice if anot
 
 While Paint is active, press **Cmd/Ctrl+Z** to undo, **Cmd/Ctrl+Shift+Z** or **Ctrl+Y** to redo, and **B**, **E**, or **H** for Brush, Eraser, or Move. Hold **Space** while dragging to move the view temporarily, then release to resume your previous tool.
 
-The selected color fills the land portion of each pixel. Water blends the selected color equally with a blue tint. **Checkout** opens drawing review with color counts and a $1.00 USD per-pixel estimate. Online checkout is still in development. **Clear Selection** removes the current draft. Choose **Undo** to restore it. Confirmed colors appear in both views and cannot be repainted.
+The selected color fills the land portion of each pixel. Water blends the selected color equally with a blue tint. **Checkout** opens drawing review with color counts and a $1.00 USD per-pixel estimate. Stripe checkout is available on deployments configured for payments. **Clear Selection** removes the current draft. Choose **Undo** to restore it. Confirmed colors appear in both views and cannot be repainted.
 
 Select a purchased pixel to see its statement and website. Gold highlights the owner’s pixels with matching content, and blue highlights their other pixels. Signed-in owners can choose **Add content** or **Edit content**, then click more of their pixels or select a matching group before saving. Clearing both fields removes the content from the selected pixels.
 
@@ -99,6 +99,16 @@ The database stores the verified account ID and a separate public owner ID. Mock
 For recovery without the buyer's browser, set a random `CRON_SECRET` in staging and schedule an authenticated `GET /api/stripe/reconcile` against the staging URL. Pass `Authorization: Bearer <CRON_SECRET>` and the Vercel automation bypass credential when required. Vercel's built-in cron only invokes Production deployments, so use a scheduler that can target Preview. The webhook also reconciles the individual event after storing it. Sandbox checkout is disabled on Vercel Production.
 
 Refund or dispute events record the provider outcome and retain the pixel claims during review. From a terminal configured with staging's database and Stripe sandbox key, an operator can run `pnpm run stripe:sandbox:release <refund-or-dispute-id> <operator>` after a verified full reversal. The command rechecks the Stripe outcome, releases the claims in a transaction, and records the operator and timestamp. The public feed cache refreshes on its normal expiry.
+
+### Live Stripe checkout on Vercel
+
+1. Complete the mobile and policy launch checks in the implementation plan. In the live Stripe account, enable Cards and set the public Terms of Service URL to `https://<production-domain>/purchase-terms`. Live Checkout requires acceptance and records it on the Checkout Session alongside the app's terms version. Update that version in `lib/stripe-checkout.ts` when you revise the terms.
+2. Create a live **Your account** snapshot webhook at `https://<production-domain>/api/stripe/webhook`. Subscribe to the same events listed for the sandbox in the implementation plan. In Vercel **Production**, configure `STRIPE_SECRET_KEY` with the live `sk_live_…` key and `STRIPE_WEBHOOK_SECRET` with that endpoint's own `whsec_…`. Use the production PostgreSQL database and Clerk credentials. Keep mock and simulated flags disabled and leave the sandbox credentials scoped to Preview.
+3. Set a random Production `CRON_SECRET`. Schedule an authenticated `GET /api/stripe/reconcile` against the production domain using `Authorization: Bearer <CRON_SECRET>`. Deploy with live checkout paused and confirm the job returns HTTP 200. The deploy applies the existing migrations, including `006` if needed.
+4. Set `STRIPE_LIVE_CHECKOUT=1` in Vercel Production and redeploy when ready to accept real payments. Buy one available pixel with a real card. Confirm that Stripe shows one captured payment, the webhook delivery receives HTTP 200 or 202, the share link works while signed out, and a second buyer cannot buy the same pixel.
+5. To pause new purchases, set `STRIPE_LIVE_CHECKOUT=0` and redeploy. Keep the live credentials and scheduler in place so existing Stripe sessions, payment recovery, and financial reviews can finish. Confirm that the review dialog shows the pause and that existing purchases remain public.
+
+For an approved full reversal, run `pnpm run stripe:live:release <refund-or-dispute-id> <operator>` with the production `DATABASE_URL` and live `STRIPE_SECRET_KEY` injected into the command environment. The live command checks the current Stripe outcome and records the release in PostgreSQL.
 
 ### Mock drawing data
 

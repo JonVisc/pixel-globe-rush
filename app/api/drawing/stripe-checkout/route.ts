@@ -6,13 +6,18 @@ import { getDraft } from "@/lib/drawing-store";
 import { buyerAuthEnabled } from "@/lib/buyer-auth";
 import { PaymentOutcomeUnknown } from "@/lib/payment-provider";
 import { databasePool } from "@/lib/postgres";
-import { openStripeSession, readStripeSession, reconcileStripeCheckout, stripeCheckoutEnabled, stripeCheckoutOrder, stripePayments, stripeSandboxClient } from "@/lib/stripe-checkout";
+import { openStripeSession, readStripeSession, reconcileStripeCheckout, stripeCheckoutMode, stripeCheckoutOrder, stripePayments, stripeConnection } from "@/lib/stripe-checkout";
 
 export const runtime = "nodejs";
 
 async function checkout(request: NextRequest, method: "POST" | "PATCH" | "DELETE") {
-  const stripe = stripeCheckoutEnabled() ? stripeSandboxClient() : null;
-  if (!stripe) return drawingReply({ error: "Stripe sandbox checkout is unavailable." }, undefined, 404);
+  const mode = stripeCheckoutMode();
+  const connection = mode ? stripeConnection() : null;
+  if (!connection) return drawingReply({ error: "Stripe checkout is unavailable." }, undefined, 404);
+  if (mode === "paused" && method === "POST") {
+    return drawingReply({ error: "New pixel purchases are temporarily paused." }, undefined, 503);
+  }
+  const { stripe, livemode } = connection;
   const pool = databasePool();
   if (!pool) return databaseDisabled();
   if (request.headers.get("content-type")?.split(";")[0]?.trim() !== "application/json") {
@@ -32,7 +37,7 @@ async function checkout(request: NextRequest, method: "POST" | "PATCH" | "DELETE
     const buyer = { owner: session.owner, subject };
     const { id, revision } = await drawingBody(request);
     if (!validDrawingId(id)) return drawingReply({ error: "Invalid checkout ID." }, undefined, 400);
-    const provider = stripePayments(pool, stripe);
+    const provider = stripePayments(pool, connection);
     let attempt: string;
     let url: string | null = null;
     if (method === "POST") {
@@ -41,29 +46,29 @@ async function checkout(request: NextRequest, method: "POST" | "PATCH" | "DELETE
       }
       const order = await startCheckout(pool, provider, buyer, id, revision);
       attempt = order.id;
-      url = await openStripeSession(pool, stripe, order, origin);
+      url = await openStripeSession(pool, connection, order, origin);
     } else {
       attempt = await checkoutAttemptId(pool, provider, buyer, id);
       if (method === "DELETE") {
-        const order = await stripeCheckoutOrder(pool, attempt);
+        const order = await stripeCheckoutOrder(pool, attempt, livemode);
         if (order?.status === "pending") {
-          const checkout = await readStripeSession(pool, stripe, order);
+          const checkout = await readStripeSession(pool, connection, order);
           if (checkout?.status === "open") {
             try {
               await stripe.checkout.sessions.expire(checkout.id, {}, { idempotencyKey: `pgr:expire:${attempt}` });
             } catch (error) {
               // The buyer may have authorized the payment while the cancellation was in flight.
-              if ((await readStripeSession(pool, stripe, order))?.status === "open") throw error;
+              if ((await readStripeSession(pool, connection, order))?.status === "open") throw error;
             }
           }
         }
       }
     }
-    const result = url ? null : await reconcileStripeCheckout(pool, stripe, attempt);
+    const result = url ? null : await reconcileStripeCheckout(pool, connection, attempt);
     return drawingReply({ draft: await getDraft(pool, session.owner, subject), url, failure: result?.failure }, session.cookie);
   } catch (error) {
     if (error instanceof PaymentOutcomeUnknown || (error instanceof Error && error.name.startsWith("Stripe"))) {
-      console.error("Stripe sandbox checkout request failed", error.name);
+      console.error("Stripe checkout request failed", error.name);
       return drawingReply({ error: "Stripe could not confirm the checkout state. Reopen the same checkout to try again." }, undefined, 503);
     }
     return drawingFailure(error);

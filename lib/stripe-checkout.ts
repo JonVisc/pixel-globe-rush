@@ -9,19 +9,50 @@ import type { PaymentOrder, PaymentProvider, ProviderPayment } from "@/lib/payme
 import { invalidatePurchasedPixels } from "@/lib/pixel-feed-cache";
 import { PIXEL_PRICE_CENTS } from "@/lib/pixel-paint";
 
-export const STRIPE_SANDBOX_PROVIDER = "stripe_sandbox";
 const metadataKey = "pixel_globe_rush_attempt";
+const termsKey = "pixel_globe_rush_terms";
+const termsVersion = "1";
 
-export function stripeSandboxClient() {
-  const key = process.env.STRIPE_SECRET_KEY?.trim();
-  return key?.startsWith("sk_test_") ? new Stripe(key, { timeout: 5000, maxNetworkRetries: 1 }) : null;
+export type StripeConnection = { stripe: Stripe; livemode: boolean };
+
+export function stripeProvider(livemode: boolean) {
+  return livemode ? "stripe_live" : "stripe_sandbox";
 }
 
-export function stripeCheckoutEnabled() {
-  return process.env.STRIPE_SANDBOX_CHECKOUT === "1" && process.env.VERCEL_ENV !== "production" &&
-    process.env.PIXEL_DRAWING_MOCK !== "1" && process.env.PIXEL_SIMULATED_CHECKOUT !== "1" &&
-    Boolean(process.env.STRIPE_SECRET_KEY?.trim().startsWith("sk_test_") &&
-      process.env.STRIPE_WEBHOOK_SECRET?.trim().startsWith("whsec_"));
+function stripeKey(livemode: boolean) {
+  const key = process.env.STRIPE_SECRET_KEY?.trim();
+  return key?.startsWith(livemode ? "sk_live_" : "sk_test_") ? key : undefined;
+}
+
+export function stripeClient(livemode: boolean) {
+  const key = stripeKey(livemode);
+  return key ? new Stripe(key, { timeout: 5000, maxNetworkRetries: 1 }) : null;
+}
+
+function stripeConfiguration() {
+  const livemode = process.env.VERCEL_ENV === "production";
+  const key = stripeKey(livemode);
+  const secret = process.env.STRIPE_WEBHOOK_SECRET?.trim();
+  if (!key || !secret?.startsWith("whsec_")) return null;
+  return { key, secret, livemode };
+}
+
+export function stripeCheckoutMode(): "live" | "sandbox" | "paused" | undefined {
+  const config = stripeConfiguration();
+  if (!config || process.env.PIXEL_DRAWING_MOCK === "1" || process.env.PIXEL_SIMULATED_CHECKOUT === "1") return undefined;
+  if (config.livemode) return process.env.STRIPE_LIVE_CHECKOUT === "1" ? "live" : "paused";
+  return process.env.STRIPE_SANDBOX_CHECKOUT === "1" ? "sandbox" : undefined;
+}
+
+// Recovery and financial review continue even when new checkouts are paused.
+export function stripeConnection() {
+  const config = stripeConfiguration();
+  if (!config) return null;
+  return {
+    stripe: new Stripe(config.key, { timeout: 5000, maxNetworkRetries: 1 }),
+    livemode: config.livemode,
+    secret: config.secret
+  };
 }
 
 function unknownPayment() {
@@ -38,47 +69,47 @@ type LinkedCheckout = PaymentOrder & CheckoutOwner & {
   createdAt: Date;
 };
 
-export async function stripeCheckoutOrder(pool: Pool, attempt: string): Promise<LinkedCheckout | undefined> {
+export async function stripeCheckoutOrder(pool: Pool, attempt: string, livemode: boolean): Promise<LinkedCheckout | undefined> {
   const { rows: [order] } = await pool.query<LinkedCheckout>(
     `SELECT attempt.id, attempt.status, drawing.amount_cents AS "amountCents", drawing.currency,
        drawing.created_at AS "createdAt", drawing.owner_id AS owner, owners.auth_subject AS subject,
        stripe.session_id AS "sessionId"
      FROM payment_attempts attempt JOIN pixel_drawings drawing ON drawing.id = attempt.drawing_id
      JOIN owners ON owners.id = drawing.owner_id
-     LEFT JOIN stripe_checkouts stripe ON stripe.payment_attempt_id = attempt.id AND NOT stripe.livemode
-     WHERE attempt.id = $1 AND attempt.provider = $2`, [attempt, STRIPE_SANDBOX_PROVIDER]);
+     LEFT JOIN stripe_checkouts stripe ON stripe.payment_attempt_id = attempt.id AND stripe.livemode = $3
+     WHERE attempt.id = $1 AND attempt.provider = $2`, [attempt, stripeProvider(livemode), livemode]);
   return order && { ...order, subject: order.subject ?? undefined };
 }
 
-export async function bindStripeSession(pool: Pool, order: PaymentOrder, session: Stripe.Checkout.Session) {
-  if (session.livemode || !session.id.startsWith("cs_test_") || session.mode !== "payment" ||
+export async function bindStripeSession(pool: Pool, order: PaymentOrder, session: Stripe.Checkout.Session, livemode: boolean) {
+  if (session.livemode !== livemode || !session.id.startsWith(livemode ? "cs_live_" : "cs_test_") || session.mode !== "payment" ||
       session.metadata?.[metadataKey] !== order.id || session.amount_total !== order.amountCents ||
       session.currency?.toUpperCase() !== order.currency) throw unknownPayment();
   const intent = stripeObjectId(session.payment_intent);
   const bound = await pool.query(
     `INSERT INTO stripe_checkouts (payment_attempt_id, livemode, session_id, payment_intent_id)
-     VALUES ($1, false, $2, $3)
+     VALUES ($1, $4, $2, $3)
      ON CONFLICT (payment_attempt_id) DO UPDATE SET
        session_id = EXCLUDED.session_id, payment_intent_id = COALESCE(stripe_checkouts.payment_intent_id, EXCLUDED.payment_intent_id)
-     WHERE NOT stripe_checkouts.livemode
+     WHERE stripe_checkouts.livemode = EXCLUDED.livemode
        AND (stripe_checkouts.session_id IS NULL OR stripe_checkouts.session_id = EXCLUDED.session_id)
        AND (stripe_checkouts.payment_intent_id IS NULL OR EXCLUDED.payment_intent_id IS NULL
-         OR stripe_checkouts.payment_intent_id = EXCLUDED.payment_intent_id)`, [order.id, session.id, intent ?? null]);
+         OR stripe_checkouts.payment_intent_id = EXCLUDED.payment_intent_id)`, [order.id, session.id, intent ?? null, livemode]);
   if (!bound.rowCount) throw unknownPayment();
 }
 
-export async function readStripeSession(pool: Pool, stripe: Stripe, order: PaymentOrder) {
-  const linked = await stripeCheckoutOrder(pool, order.id);
+export async function readStripeSession(pool: Pool, { stripe, livemode }: StripeConnection, order: PaymentOrder) {
+  const linked = await stripeCheckoutOrder(pool, order.id, livemode);
   if (!linked?.sessionId) return null;
   const session = await stripe.checkout.sessions.retrieve(linked.sessionId, { expand: ["payment_intent"] });
-  await bindStripeSession(pool, order, session);
+  await bindStripeSession(pool, order, session, livemode);
   return session;
 }
 
-export async function openStripeSession(pool: Pool, stripe: Stripe, order: PaymentOrder, origin: string) {
-  const linked = await stripeCheckoutOrder(pool, order.id);
+export async function openStripeSession(pool: Pool, { stripe, livemode }: StripeConnection, order: PaymentOrder, origin: string) {
+  const linked = await stripeCheckoutOrder(pool, order.id, livemode);
   if (!linked || linked.status !== "pending") return null;
-  const existing = await readStripeSession(pool, stripe, order);
+  const existing = await readStripeSession(pool, { stripe, livemode }, order);
   if (existing) return existing.status === "open" ? existing.url : null;
 
   // Keep creation inside Stripe's idempotency window, even if its first response was lost.
@@ -91,28 +122,32 @@ export async function openStripeSession(pool: Pool, stripe: Stripe, order: Payme
     line_items: [{ quantity: order.amountCents / PIXEL_PRICE_CENTS,
       price_data: { currency: "usd", unit_amount: PIXEL_PRICE_CENTS, product_data: { name: "Pixel Globe Rush pixel" } } }],
     expires_at: expiresAt,
-    metadata: { [metadataKey]: order.id },
+    metadata: { [metadataKey]: order.id, ...(livemode && { [termsKey]: termsVersion }) },
+    ...(livemode && { consent_collection: { terms_of_service: "required" } }),
     payment_intent_data: { capture_method: "manual", metadata: { [metadataKey]: order.id } },
     success_url: new URL("/?resume=stripe", origin).href,
     cancel_url: new URL("/?resume=stripe_cancel", origin).href
   }, { idempotencyKey: `pgr:session:${order.id}` });
-  await bindStripeSession(pool, order, session);
+  await bindStripeSession(pool, order, session, livemode);
   return session.status === "open" ? session.url : null;
 }
 
-function verifyIntent(order: PaymentOrder, intent: Stripe.PaymentIntent) {
-  if (intent.livemode || intent.metadata[metadataKey] !== order.id ||
+function verifyIntent(order: PaymentOrder, intent: Stripe.PaymentIntent, livemode: boolean) {
+  if (intent.livemode !== livemode || intent.metadata[metadataKey] !== order.id ||
       intent.amount !== order.amountCents || intent.currency.toUpperCase() !== order.currency ||
       intent.capture_method !== "manual") throw unknownPayment();
 }
 
-export function stripePayments(pool: Pool, stripe: Stripe): PaymentProvider {
+export function stripePayments(pool: Pool, { stripe, livemode }: StripeConnection): PaymentProvider {
   async function observe(order: PaymentOrder, session: Stripe.Checkout.Session): Promise<ProviderPayment | null> {
     const intent = session.payment_intent;
     if (typeof intent === "string") throw unknownPayment();
     if (!intent) return session.status === "expired" ? { ...order, state: "cancelled", reference: session.id } : null;
-    verifyIntent(order, intent);
+    verifyIntent(order, intent, livemode);
     if (intent.status === "canceled") return { ...order, state: "cancelled", reference: intent.id };
+    if (livemode && session.status === "complete" &&
+        (intent.status === "requires_capture" || intent.status === "succeeded") &&
+        (session.consent?.terms_of_service !== "accepted" || !session.metadata?.[termsKey])) throw unknownPayment();
     if (session.status === "complete" && intent.status === "requires_capture" && intent.amount_capturable === order.amountCents) {
       return { ...order, state: "authorized", reference: intent.id };
     }
@@ -120,8 +155,8 @@ export function stripePayments(pool: Pool, stripe: Stripe): PaymentProvider {
       const charge = stripeObjectId(intent.latest_charge);
       if (intent.amount_received !== order.amountCents || !charge) throw unknownPayment();
       const saved = await pool.query(
-        `UPDATE stripe_checkouts SET charge_id = $2 WHERE NOT livemode AND payment_attempt_id = $1
-         AND payment_intent_id = $3 AND (charge_id IS NULL OR charge_id = $2)`, [order.id, charge, intent.id]);
+        `UPDATE stripe_checkouts SET charge_id = $2 WHERE livemode = $4 AND payment_attempt_id = $1
+         AND payment_intent_id = $3 AND (charge_id IS NULL OR charge_id = $2)`, [order.id, charge, intent.id, livemode]);
       if (!saved.rowCount) throw unknownPayment();
       return { ...order, state: "captured", reference: intent.id };
     }
@@ -132,21 +167,21 @@ export function stripePayments(pool: Pool, stripe: Stripe): PaymentProvider {
   }
 
   async function read(order: PaymentOrder) {
-    const session = await readStripeSession(pool, stripe, order);
+    const session = await readStripeSession(pool, { stripe, livemode }, order);
     return session ? observe(order, session) : null;
   }
 
   return {
-    name: STRIPE_SANDBOX_PROVIDER,
+    name: stripeProvider(livemode),
     authorize: read,
     read,
     async cancel(order) {
-      const session = await readStripeSession(pool, stripe, order);
+      const session = await readStripeSession(pool, { stripe, livemode }, order);
       if (!session) throw unknownPayment();
       if (session.status === "open") {
         await stripe.checkout.sessions.expire(session.id, {}, { idempotencyKey: `pgr:expire:${order.id}` });
       } else if (typeof session.payment_intent === "object" && session.payment_intent?.status === "requires_capture") {
-        verifyIntent(order, session.payment_intent);
+        verifyIntent(order, session.payment_intent, livemode);
         await stripe.paymentIntents.cancel(session.payment_intent.id, {}, { idempotencyKey: `pgr:cancel:${order.id}` });
       }
       const final = await read(order);
@@ -171,10 +206,10 @@ export function stripePayments(pool: Pool, stripe: Stripe): PaymentProvider {
   };
 }
 
-export async function reconcileStripeCheckout(pool: Pool, stripe: Stripe, attempt: string) {
-  const order = await stripeCheckoutOrder(pool, attempt);
+export async function reconcileStripeCheckout(pool: Pool, connection: StripeConnection, attempt: string) {
+  const order = await stripeCheckoutOrder(pool, attempt, connection.livemode);
   if (!order) throw new DrawingError(404, "checkout_not_found", "This checkout was not found.");
-  const result = await completeCheckout(pool, stripePayments(pool, stripe), order, attempt);
+  const result = await completeCheckout(pool, stripePayments(pool, connection), order, attempt);
   if (result.status === "succeeded") invalidatePurchasedPixels();
   return result;
 }

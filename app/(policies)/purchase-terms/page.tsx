@@ -11,7 +11,6 @@ export default function PurchaseTermsPage() {
   return (
     <>
       <h1>Terms &amp; Conditions</h1>
-      <p>Live checkout is unavailable.</p>
 
       <h2>What a purchase gets you</h2>
       <p>A confirmed purchase grants your account an exclusive, conditional right to display the selected pixels on Pixel Globe Rush for as long as the service makes those pixels available. You may use the editing and sharing features provided for those pixels, subject to these terms and the <Link href="/content-policy">Content Policy</Link>. A purchase conveys no ownership of geographic data, intellectual property, or the service itself. It carries no guarantee of audience, referrals, revenue, search ranking, or continuous availability.</p>

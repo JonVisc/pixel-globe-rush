@@ -1,6 +1,6 @@
 import { timingSafeEqual } from "node:crypto";
 import { databasePool } from "@/lib/postgres";
-import { stripeSandboxClient } from "@/lib/stripe-checkout";
+import { stripeConnection } from "@/lib/stripe-checkout";
 import { processStripeInbox, sweepStripeCheckouts } from "@/lib/stripe-worker";
 
 export const runtime = "nodejs";
@@ -13,12 +13,12 @@ export async function GET(request: Request) {
   if (!configured || provided.length !== expected.length || !timingSafeEqual(provided, expected)) {
     return new Response(null, { status: 401 });
   }
-  const stripe = stripeSandboxClient();
+  const connection = stripeConnection();
   const pool = databasePool();
-  if (!stripe || !pool) return Response.json({ processed: 0 });
+  if (!connection || !pool) return Response.json({ error: "Stripe reconciliation is unavailable." }, { status: 503 });
   const deadline = Date.now() + 35_000;
   let processed = 0;
-  while (processed < 12 && Date.now() < deadline && await processStripeInbox(pool, stripe)) processed++;
-  if (Date.now() < deadline) await sweepStripeCheckouts(pool, stripe);
+  while (processed < 12 && Date.now() < deadline && await processStripeInbox(pool, connection)) processed++;
+  if (Date.now() < deadline) await sweepStripeCheckouts(pool, connection);
   return Response.json({ processed });
 }

@@ -6,7 +6,7 @@ import { findSignedInOwner, linkDrawingOwner } from "@/lib/drawing-owner";
 import { drawingSession, signedInSubject } from "@/lib/drawing-session";
 import { databasePool } from "@/lib/postgres";
 import { simulatedCheckoutEnabled } from "@/lib/simulated-payments";
-import { stripeCheckoutEnabled } from "@/lib/stripe-checkout";
+import { stripeCheckoutMode } from "@/lib/stripe-checkout";
 
 export const runtime = "nodejs";
 
@@ -21,7 +21,7 @@ export async function GET(request: NextRequest) {
     const session = await drawingSession(request, backend.mock, subject);
     const draft = await backend.getDraft(session.owner, subject);
     if (simulatedCheckoutEnabled()) draft.simulatedCheckout = true;
-    if (!backend.mock && stripeCheckoutEnabled()) draft.stripeCheckout = true;
+    if (!backend.mock) draft.stripeCheckout = stripeCheckoutMode();
     if (session.publicId) draft.account = { publicId: session.publicId };
     else if (!backend.mock && buyerAuthEnabled()) draft.requireSignIn = true;
     return drawingReply(draft, session.cookie, 200, backend.mock);
@@ -44,7 +44,7 @@ export async function POST(request: NextRequest) {
     const draft = await backend.getDraft(account.id, subject);
     return drawingReply({
       ...draft, simulatedCheckout: simulatedCheckoutEnabled() || undefined,
-      stripeCheckout: stripeCheckoutEnabled() || undefined, account: { publicId: account.publicId }
+      stripeCheckout: stripeCheckoutMode() || undefined, account: { publicId: account.publicId }
     }, null);
   } catch (error) {
     return drawingFailure(error);

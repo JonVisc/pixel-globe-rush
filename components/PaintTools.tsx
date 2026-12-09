@@ -6,7 +6,7 @@ import { Button, CloseButton } from "@/components/Button";
 import CopyPurchaseLink from "@/components/CopyPurchaseLink";
 import { purchaseShareCode } from "@/lib/purchase-share";
 import { formatDollarAmount, formatPixelPrice } from "@/lib/pixel-paint";
-import type { Drawing } from "@/lib/drawing";
+import type { DraftState, Drawing } from "@/lib/drawing";
 import type { BrushSize, PaintedPixels } from "@/lib/pixel-paint";
 import type { Simulation } from "@/lib/simulated-payments";
 import { BuyerSignInButton } from "@/components/BuyerAccount";
@@ -124,6 +124,7 @@ type ReviewProps = {
   mock: boolean;
   confirmMock: () => void;
   simulation?: (action: "POST" | "PATCH" | "DELETE", id?: string, scenario?: Simulation) => void;
+  stripeMode?: DraftState["stripeCheckout"];
   stripe?: (action: "POST" | "PATCH" | "DELETE", id?: string) => void;
   painted: PaintedPixels;
   drawing: Drawing | null;
@@ -136,7 +137,7 @@ type ReviewProps = {
   close: () => void;
 };
 
-export function DrawingReview({ mock, confirmMock, simulation, stripe, painted, drawing, ready, busy, hasOverlap, problem, startMockCheckout, release, close, prepareSignIn }: ReviewProps) {
+export function DrawingReview({ mock, confirmMock, simulation, stripe, stripeMode, painted, drawing, ready, busy, hasOverlap, problem, startMockCheckout, release, close, prepareSignIn }: ReviewProps) {
   const dialog = useRef<HTMLDialogElement>(null);
   const [now, setNow] = useState(Date.now);
   const [scenario, setScenario] = useState<Simulation>("success");
@@ -189,14 +190,15 @@ export function DrawingReview({ mock, confirmMock, simulation, stripe, painted, 
       </div>
       {mock && <p className="paint-note">Mock mode. No payment will be charged.</p>}
       {simulation && <p className="paint-note">Simulated payment. No money will be charged.</p>}
-      {stripe && !confirmed && <p className="paint-note">Stripe sandbox. Use a Stripe test card to try checkout.</p>}
+      {stripeMode === "sandbox" && !confirmed && <p className="paint-note">Stripe sandbox. Use a Stripe test card to try checkout.</p>}
       {problem && <p className="paint-note" role="alert">{problem}</p>}
       {hasOverlap && <DraftOverlapNotice />}
       {confirmed && <p className="paint-note">
         {mock ? "The colors are locked for this mock session." : "Congratulations on your Pixel Globe Rush purchase! The pixels are yours to personalize with a description and a link. Use the shareable link below to show them off."}
       </p>}
       {confirmed && <CopyPurchaseLink key={drawing.id} code={purchaseShareCode(drawing.id)} showUrl />}
-      {!mock && !simulation && !stripe && !confirmed && <p className="paint-note">Online checkout is still in development.</p>}
+      {!mock && !simulation && !stripe && !confirmed && <p className="paint-note">Online checkout is currently unavailable.</p>}
+      {stripeMode === "paused" && !confirmed && <p className="paint-note">New pixel purchases are temporarily paused.</p>}
       {securing && <p className="paint-note">The selected pixels are being secured. Check the payment status to continue.</p>}
       {simulation && checkout && <label className="simulation-outcome">
         Simulated outcome
@@ -232,7 +234,7 @@ export function DrawingReview({ mock, confirmMock, simulation, stripe, painted, 
           {securing ? "Check simulated payment" : "Simulate payment"}
         </button>}
         {simulation && checkout && <button type="button" className="panel-dismiss" disabled={busy} onClick={() => simulation("DELETE", drawing.id)}>Cancel simulated checkout</button>}
-        {ready && stripe && !prepareSignIn && ((!frozen && count > 0) || checkout) && (
+        {ready && stripe && stripeMode !== "paused" && !prepareSignIn && ((!frozen && count > 0) || checkout) && (
           <Button className="paint-primary" disabled={busy} onClick={() => stripe("POST")}>Continue to Stripe</Button>
         )}
         {stripe && activeCheckout && <Button className="panel-dismiss" disabled={busy} onClick={() => stripe("PATCH", drawing.id)}>Check payment status</Button>}

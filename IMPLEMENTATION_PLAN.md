@@ -115,6 +115,10 @@ A customer’s refund request opens a support review. A pending refund or open d
 
 Commit the test-mode work in four checkpoints. First apply the approved schema and verify upgrades. Then add signed ingestion and duplicate-delivery tests. Next wire hosted Checkout, the worker, and reconciliation. Finally test refund and dispute handling before enabling Step 8. Required cases include bad signature and wrong mode, retry and replay, out-of-order success, open Checkout retries after a decline, two overlapping authorized buyers with one capture, capture timeout and recovery, publishing once after restart, and full and partial refund or dispute transitions. Verify that a failed support review action cannot release claims with unsettled funds.
 
+### Step 8 live checkout
+
+Production uses `STRIPE_LIVE_CHECKOUT=1`, its own Stripe API key and webhook signing secret, and the same database schema as Step 7. The Stripe mode scopes checkout records, inbox leases, and financial reviews. Live Checkout requires hosted terms acceptance before capture. Pausing new checkout leaves Stripe recovery and existing purchases available. Follow the README for the live webhook, reconciliation schedule, and one-pixel smoke purchase. Step 10 policy enforcement remains a separate launch check.
+
 ### Step 9 first pass and hosted preview
 
 - Start with touch painting, map navigation, safe areas, and drawing review using the existing stylesheet. Test on narrow Chromium viewports locally, then use a hosted preview to test iOS Safari and Android Chrome. Verify sign-in and the Stripe return and cancellation paths after the test-mode integration in Step 7.

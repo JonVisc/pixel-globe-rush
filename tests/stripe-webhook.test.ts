@@ -9,10 +9,11 @@ import { startCheckout } from "@/lib/checkout-store";
 import { getDraft, listConfirmedPixels, saveDraft } from "@/lib/drawing-store";
 import type { PixelEntry } from "@/lib/drawing";
 import { COLUMNS } from "@/lib/pixel-grid";
-import { openStripeSession, reconcileStripeCheckout, stripePayments, stripeCheckoutEnabled } from "@/lib/stripe-checkout";
+import type { StripeConnection } from "@/lib/stripe-checkout";
+import { stripeCheckoutOrder, openStripeSession, reconcileStripeCheckout, stripePayments, stripeCheckoutMode } from "@/lib/stripe-checkout";
 import { processStripeInbox } from "@/lib/stripe-worker";
-import { releaseSandboxStripeReview } from "@/lib/stripe-review-release";
-import { enqueueStripeEvent, verifySandboxStripeEvent } from "@/lib/stripe-webhook";
+import { releaseStripeReview } from "@/lib/stripe-review-release";
+import { enqueueStripeEvent, verifyStripeEvent } from "@/lib/stripe-webhook";
 
 const secret = "whsec_stripe_webhook_test_fixture";
 const fixture = {
@@ -27,20 +28,23 @@ function signedEvent(event = fixture) {
 
 test("Stripe verification accepts the original bytes and rejects altered bodies or wrong secrets", () => {
   const { body, signature } = signedEvent();
-  assert.deepEqual(verifySandboxStripeEvent(body, signature, secret), {
+  assert.deepEqual(verifyStripeEvent(body, signature, secret, false), {
     status: "accepted", event: { id: "evt_fixture", type: "payment_intent.succeeded", objectId: "pi_fixture", livemode: false }
   });
-  assert.equal(verifySandboxStripeEvent(Buffer.concat([body, Buffer.from("\n")]), signature, secret).status, "invalid");
-  assert.equal(verifySandboxStripeEvent(body, signature, "whsec_wrong").status, "invalid");
+  assert.equal(verifyStripeEvent(Buffer.concat([body, Buffer.from("\n")]), signature, secret, false).status, "invalid");
+  assert.equal(verifyStripeEvent(body, signature, "whsec_wrong", false).status, "invalid");
   const expired = Stripe.webhooks.generateTestHeaderString({ payload: body.toString(), secret, timestamp: 1 });
-  assert.equal(verifySandboxStripeEvent(body, expired, secret).status, "invalid");
+  assert.equal(verifyStripeEvent(body, expired, secret, false).status, "invalid");
 });
 
 test("the sandbox callback rejects live events and ignores unrelated sandbox events", () => {
   const live = signedEvent({ ...fixture, livemode: true });
-  assert.equal(verifySandboxStripeEvent(live.body, live.signature, secret).status, "wrong_mode");
+  assert.equal(verifyStripeEvent(live.body, live.signature, secret, false).status, "wrong_mode");
+  assert.equal(verifyStripeEvent(live.body, live.signature, secret, true).status, "accepted");
+  const sandbox = signedEvent();
+  assert.equal(verifyStripeEvent(sandbox.body, sandbox.signature, secret, true).status, "wrong_mode");
   const unrelated = signedEvent({ ...fixture, type: "payment_intent.created" });
-  assert.equal(verifySandboxStripeEvent(unrelated.body, unrelated.signature, secret).status, "ignored");
+  assert.equal(verifyStripeEvent(unrelated.body, unrelated.signature, secret, false).status, "ignored");
 });
 
 const postgresRequired = { skip: !process.env.TEST_DATABASE_URL && "Set TEST_DATABASE_URL to exercise PostgreSQL" };
@@ -67,7 +71,7 @@ async function isolatedDatabase(t: TestContext) {
 test("concurrent deliveries queue a single durable record without publishing pixels", postgresRequired, async (t) => {
   const pool = await isolatedDatabase(t);
   const { body, signature } = signedEvent();
-  const result = verifySandboxStripeEvent(body, signature, secret);
+  const result = verifyStripeEvent(body, signature, secret, false);
   assert.equal(result.status, "accepted");
   const queued = await Promise.all(Array.from({ length: 6 }, () => enqueueStripeEvent(pool, result.event)));
   assert.equal(queued.filter(Boolean).length, 1);
@@ -76,7 +80,8 @@ test("concurrent deliveries queue a single durable record without publishing pix
   assert.equal((await pool.query("SELECT 1 FROM pixel_claims")).rowCount, 0);
 });
 
-function stripeFixture() {
+function stripeFixture(livemode: boolean) {
+  const prefix = livemode ? "cs_live_" : "cs_test_";
   const sessions = new Map<string, Stripe.Checkout.Session>();
   const intents = new Map<string, Stripe.PaymentIntent>();
   let createCount = 0;
@@ -89,10 +94,12 @@ function stripeFixture() {
         createCount++;
         assert.deepEqual(params.allowed_payment_method_types, ["card"]);
         assert.equal(params.payment_intent_data?.capture_method, "manual");
-        assert.deepEqual(params.metadata, params.payment_intent_data?.metadata);
-        const id = `cs_test_${createCount}`;
+        assert.equal(params.metadata?.pixel_globe_rush_attempt, params.payment_intent_data?.metadata?.pixel_globe_rush_attempt);
+        assert.equal(params.consent_collection?.terms_of_service, livemode ? "required" : undefined);
+        if (livemode) assert.ok(params.metadata?.pixel_globe_rush_terms);
+        const id = `${prefix}${createCount}`;
         const line = params.line_items![0];
-        const session = { id, livemode: false, mode: "payment", status: "open", currency: "usd",
+        const session = { id, livemode, mode: "payment", status: "open", currency: "usd",
           amount_total: line.price_data!.unit_amount! * line.quantity!, metadata: params.metadata,
           payment_intent: null, url: `https://checkout.stripe.com/${id}` } as Stripe.Checkout.Session;
         sessions.set(id, session);
@@ -137,16 +144,17 @@ function stripeFixture() {
     }) },
     disputes: { retrieve: async (id: string) => ({
       payment_intent: "pi_1", id, currency: "usd", amount: 100, status: "won",
-      livemode: false, evidence_details: { due_by: null }
+      livemode, evidence_details: { due_by: null }
     }), list: async () => ({ data: [], has_more: false }) }
   } as unknown as Stripe;
   function authorize(number: number) {
-    const session = sessions.get(`cs_test_${number}`)!;
+    const session = sessions.get(`${prefix}${number}`)!;
     const id = `pi_${number}`;
     session.payment_intent = id;
     session.status = "complete";
+    session.consent = livemode ? { terms_of_service: "accepted", promotions: null } : null;
     const intent = {
-      id, status: "requires_capture", livemode: false, metadata: session.metadata, capture_method: "manual",
+      id, status: "requires_capture", livemode, metadata: session.metadata, capture_method: "manual",
       currency: "usd", amount: session.amount_total, amount_capturable: session.amount_total, amount_received: 0
     } as Stripe.PaymentIntent;
     intents.set(id, intent);
@@ -156,35 +164,46 @@ function stripeFixture() {
     interruptCapture: () => { loseCaptureResponse = true; } };
 }
 
-async function sendEvent(pool: Pool, stripe: Stripe, id: string, type: string, objectId: string) {
-  assert.equal(await enqueueStripeEvent(pool, { id, type, objectId, livemode: false }), true);
-  assert.equal(await processStripeInbox(pool, stripe, id), true);
+async function sendEvent(pool: Pool, connection: StripeConnection, id: string, type: string, objectId: string) {
+  assert.equal(await enqueueStripeEvent(pool, { id, type, objectId, livemode: connection.livemode }), true);
+  assert.equal(await processStripeInbox(pool, connection, id), true);
 }
 
-test("Stripe checkout stays disabled in Vercel Production and requires both sandbox credentials", (t) => {
+test("Stripe checkout separates deployment modes and requires an explicit live opt-in", (t) => {
   const saved = { ...process.env };
   t.after(() => {
-    for (const name of ["VERCEL_ENV", "STRIPE_SANDBOX_CHECKOUT", "STRIPE_SECRET_KEY", "STRIPE_WEBHOOK_SECRET"]) {
+    for (const name of ["VERCEL_ENV", "STRIPE_SANDBOX_CHECKOUT", "STRIPE_LIVE_CHECKOUT", "STRIPE_SECRET_KEY",
+      "STRIPE_WEBHOOK_SECRET", "PIXEL_DRAWING_MOCK", "PIXEL_SIMULATED_CHECKOUT"]) {
       if (saved[name] === undefined) delete process.env[name];
       else process.env[name] = saved[name];
     }
   });
+  delete process.env.PIXEL_DRAWING_MOCK;
+  delete process.env.PIXEL_SIMULATED_CHECKOUT;
+  delete process.env.STRIPE_LIVE_CHECKOUT;
   process.env.STRIPE_SANDBOX_CHECKOUT = "1";
   process.env.STRIPE_SECRET_KEY = "sk_test_fixture";
   process.env.STRIPE_WEBHOOK_SECRET = "whsec_fixture";
   process.env.VERCEL_ENV = "preview";
-  assert.equal(stripeCheckoutEnabled(), true);
+  assert.equal(stripeCheckoutMode(), "sandbox");
   process.env.VERCEL_ENV = "production";
-  assert.equal(stripeCheckoutEnabled(), false);
-  process.env.VERCEL_ENV = "preview";
+  assert.equal(stripeCheckoutMode(), undefined);
   process.env.STRIPE_SECRET_KEY = "sk_live_fixture";
-  assert.equal(stripeCheckoutEnabled(), false);
+  assert.equal(stripeCheckoutMode(), "paused");
+  process.env.STRIPE_LIVE_CHECKOUT = "1";
+  assert.equal(stripeCheckoutMode(), "live");
+  delete process.env.STRIPE_WEBHOOK_SECRET;
+  assert.equal(stripeCheckoutMode(), undefined);
+  process.env.STRIPE_WEBHOOK_SECRET = "whsec_fixture";
+  process.env.VERCEL_ENV = "preview";
+  assert.equal(stripeCheckoutMode(), undefined);
 });
 
 test("Stripe reconciles a lost capture response, cancels an overlapping authorization, and retains reviewed pixels", postgresRequired, async (t) => {
   const pool = await isolatedDatabase(t);
-  const fake = stripeFixture();
-  const provider = stripePayments(pool, fake.stripe);
+  const fake = stripeFixture(false);
+  const connection = { stripe: fake.stripe, livemode: false };
+  const provider = stripePayments(pool, connection);
   const first = { owner: randomUUID() };
   const second = { owner: randomUUID() };
   const pixel = 389 * COLUMNS + 1490;
@@ -196,55 +215,94 @@ test("Stripe reconciles a lost capture response, cancels an overlapping authoriz
   const a = await startCheckout(pool, provider, first, randomUUID(), 1);
   const b = await startCheckout(pool, provider, second, randomUUID(), 1);
   const origin = "https://preview.pixel-globe-rush.example";
-  const firstUrl = await openStripeSession(pool, fake.stripe, a, origin);
-  assert.equal(await openStripeSession(pool, fake.stripe, a, origin), firstUrl);
-  assert.ok(await openStripeSession(pool, fake.stripe, b, origin));
+  const firstUrl = await openStripeSession(pool, connection, a, origin);
+  assert.equal(await openStripeSession(pool, connection, a, origin), firstUrl);
+  assert.ok(await openStripeSession(pool, connection, b, origin));
   assert.equal(fake.counts().createCount, 2);
-  assert.equal((await reconcileStripeCheckout(pool, fake.stripe, a.id)).status, "pending");
+  assert.equal((await reconcileStripeCheckout(pool, connection, a.id)).status, "pending");
 
   const declined = fake.authorize(1);
   declined.status = "requires_payment_method";
   fake.sessions.get("cs_test_1")!.status = "open";
-  await sendEvent(pool, fake.stripe, "evt_declined_retry", "payment_intent.payment_failed", "pi_1");
+  await sendEvent(pool, connection, "evt_declined_retry", "payment_intent.payment_failed", "pi_1");
   assert.equal((await getDraft(pool, first.owner)).drawing?.state, "checkout");
   assert.equal((await pool.query("SELECT 1 FROM pixel_claims")).rowCount, 0);
 
   const intent = fake.authorize(1);
   intent.amount_capturable = 100;
-  assert.equal((await reconcileStripeCheckout(pool, fake.stripe, a.id)).status, "pending");
+  assert.equal((await reconcileStripeCheckout(pool, connection, a.id)).status, "pending");
   assert.equal((await pool.query("SELECT 1 FROM pixel_claims")).rowCount, 0);
   intent.amount_capturable = 200;
   fake.interruptCapture();
-  await sendEvent(pool, fake.stripe, "evt_authorized", "payment_intent.amount_capturable_updated", "pi_1");
+  await sendEvent(pool, connection, "evt_authorized", "payment_intent.amount_capturable_updated", "pi_1");
   assert.equal((await getDraft(pool, first.owner)).drawing?.state, "securing");
   assert.deepEqual((await listConfirmedPixels(pool, -1)).pixels, []);
 
   fake.authorize(2);
-  await sendEvent(pool, fake.stripe, "evt_overlap", "checkout.session.completed", "cs_test_2");
+  await sendEvent(pool, connection, "evt_overlap", "checkout.session.completed", "cs_test_2");
   assert.deepEqual((await getDraft(pool, second.owner)).pixels, overlapping);
   assert.equal((await getDraft(pool, second.owner)).drawing?.state, "released");
 
-  await sendEvent(pool, fake.stripe, "evt_captured", "payment_intent.succeeded", "pi_1");
+  await sendEvent(pool, connection, "evt_captured", "payment_intent.succeeded", "pi_1");
   assert.deepEqual((await listConfirmedPixels(pool, -1)).pixels, selection);
   assert.deepEqual((await getDraft(pool, first.owner)).pixels, []);
-  assert.equal(await processStripeInbox(pool, fake.stripe, "evt_captured"), false);
+  assert.equal(await processStripeInbox(pool, connection, "evt_captured"), false);
   await pool.query("UPDATE stripe_webhook_events SET available_at = clock_timestamp() WHERE event_id = 'evt_authorized'");
-  assert.equal(await processStripeInbox(pool, fake.stripe, "evt_authorized"), true);
+  assert.equal(await processStripeInbox(pool, connection, "evt_authorized"), true);
   assert.deepEqual(fake.counts(), { captureCount: 1, cancelCount: 1, createCount: 2 });
 
-  await sendEvent(pool, fake.stripe, "evt_refund_failed", "refund.failed", "re_failed");
-  await sendEvent(pool, fake.stripe, "evt_partial_refund", "refund.updated", "re_partial");
-  await sendEvent(pool, fake.stripe, "evt_full_refund", "refund.updated", "re_full");
-  await sendEvent(pool, fake.stripe, "evt_won", "charge.dispute.closed", "dp_won");
+  await sendEvent(pool, connection, "evt_refund_failed", "refund.failed", "re_failed");
+  await sendEvent(pool, connection, "evt_partial_refund", "refund.updated", "re_partial");
+  await sendEvent(pool, connection, "evt_full_refund", "refund.updated", "re_full");
+  await sendEvent(pool, connection, "evt_won", "charge.dispute.closed", "dp_won");
   assert.deepEqual((await pool.query(`SELECT stripe_object_id AS id, disposition FROM stripe_payment_reviews ORDER BY stripe_object_id`)).rows,
     [{ id: "dp_won", disposition: "retain" }, { id: "re_failed", disposition: "retain" },
       { id: "re_full", disposition: "open" }, { id: "re_partial", disposition: "open" }]);
   assert.deepEqual((await listConfirmedPixels(pool, -1)).pixels, selection);
-  await assert.rejects(releaseSandboxStripeReview(pool, fake.stripe, "re_partial", "test operator"), /settled full reversal/);
+  await assert.rejects(releaseStripeReview(pool, connection, "re_partial", "test operator"), /settled full reversal/);
   assert.deepEqual((await listConfirmedPixels(pool, -1)).pixels, selection);
-  assert.equal(await releaseSandboxStripeReview(pool, fake.stripe, "re_full", "test operator"), 2);
-  assert.equal(await releaseSandboxStripeReview(pool, fake.stripe, "re_full", "test operator"), 0);
+  assert.equal(await releaseStripeReview(pool, connection, "re_full", "test operator"), 2);
+  assert.equal(await releaseStripeReview(pool, connection, "re_full", "test operator"), 0);
   assert.deepEqual((await listConfirmedPixels(pool, -1)).pixels, []);
   assert.deepEqual((await pool.query(`SELECT disposition, reviewed_by FROM stripe_payment_reviews WHERE stripe_object_id = 're_full'`)).rows,
     [{ disposition: "released", reviewed_by: "test operator" }]);
+});
+
+
+test("live checkout verifies terms, isolates inbox events by mode, and publishes exactly once", postgresRequired, async (t) => {
+  const pool = await isolatedDatabase(t);
+  const fake = stripeFixture(true);
+  const connection = { stripe: fake.stripe, livemode: true };
+  const buyer = { owner: randomUUID() };
+  const pixel = 389 * COLUMNS + 1490;
+  const selection: PixelEntry[] = [[pixel, "#ff8b38"], [pixel + 1, "#ff8b38"]];
+  await saveDraft(pool, buyer.owner, selection, 0);
+  const attempt = await startCheckout(pool, stripePayments(pool, connection), buyer, randomUUID(), 1);
+  assert.equal(await stripeCheckoutOrder(pool, attempt.id, false), undefined);
+  assert.match((await openStripeSession(pool, connection, attempt, "https://pixelgloberush.com"))!, /cs_live_/);
+  fake.authorize(1);
+  const session = fake.sessions.get("cs_live_1")!;
+  const consent = session.consent;
+  session.consent = null;
+  await assert.rejects(reconcileStripeCheckout(pool, connection, attempt.id), /Stripe has not confirmed/);
+  assert.equal(fake.counts().captureCount, 0);
+  assert.deepEqual((await listConfirmedPixels(pool, -1)).pixels, []);
+  session.consent = consent;
+
+  const event = { id: "evt_mode_fixture", type: "payment_intent.amount_capturable_updated", objectId: "pi_1" };
+  assert.equal(await enqueueStripeEvent(pool, { ...event, livemode: false }), true);
+  await sendEvent(pool, connection, event.id, event.type, event.objectId);
+  assert.equal(await processStripeInbox(pool, connection, event.id), false);
+  assert.equal(fake.counts().captureCount, 1);
+  assert.deepEqual((await listConfirmedPixels(pool, -1)).pixels, selection);
+  assert.deepEqual((await pool.query("SELECT livemode, status FROM stripe_webhook_events ORDER BY livemode")).rows,
+    [{ livemode: false, status: "pending" }, { livemode: true, status: "processed" }]);
+  assert.deepEqual((await pool.query(
+    "SELECT provider, livemode FROM payment_attempts JOIN stripe_checkouts ON payment_attempt_id = id")).rows,
+    [{ provider: "stripe_live", livemode: true }]);
+
+  await sendEvent(pool, connection, "evt_live_refund", "refund.updated", "re_full");
+  assert.deepEqual((await listConfirmedPixels(pool, -1)).pixels, selection);
+  assert.equal(await releaseStripeReview(pool, connection, "re_full", "test operator"), 2);
+  assert.deepEqual((await listConfirmedPixels(pool, -1)).pixels, []);
 });

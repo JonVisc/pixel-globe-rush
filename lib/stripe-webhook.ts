@@ -8,10 +8,10 @@ const acceptedEvents = new Set<string>([
   "charge.dispute.created", "charge.dispute.updated", "charge.dispute.closed"
 ]);
 
-type InboxEvent = { id: string; type: string; objectId: string; livemode: false };
+type InboxEvent = { id: string; type: string; objectId: string; livemode: boolean };
 type Verification = { status: "accepted"; event: InboxEvent } | { status: "ignored" | "invalid" | "wrong_mode" };
 
-export function verifySandboxStripeEvent(body: Buffer, signature: string, signingSecret: string): Verification {
+export function verifyStripeEvent(body: Buffer, signature: string, signingSecret: string, livemode: boolean): Verification {
   let event: Stripe.Event;
   try {
     event = Stripe.webhooks.constructEvent(body, signature, signingSecret);
@@ -20,13 +20,13 @@ export function verifySandboxStripeEvent(body: Buffer, signature: string, signin
   }
   if (event?.object !== "event" || typeof event.id !== "string" || !event.id.startsWith("evt_") ||
       typeof event.type !== "string" || typeof event.livemode !== "boolean") return { status: "invalid" };
-  if (event.livemode) return { status: "wrong_mode" };
+  if (event.livemode !== livemode) return { status: "wrong_mode" };
   if (!acceptedEvents.has(event.type)) return { status: "ignored" };
   const object = event.data?.object;
   if (!object || typeof object !== "object" || !("id" in object) || typeof object.id !== "string" || !object.id) {
     return { status: "invalid" };
   }
-  return { status: "accepted", event: { id: event.id, type: event.type, objectId: object.id, livemode: false } };
+  return { status: "accepted", event: { id: event.id, type: event.type, objectId: object.id, livemode } };
 }
 
 export async function enqueueStripeEvent(pool: Pool, { id, type, objectId, livemode }: InboxEvent) {
