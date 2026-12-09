@@ -10,7 +10,7 @@ import { getDraft, listConfirmedPixels, saveDraft } from "@/lib/drawing-store";
 import type { PixelEntry } from "@/lib/drawing";
 import { COLUMNS } from "@/lib/pixel-grid";
 import type { StripeConnection } from "@/lib/stripe-checkout";
-import { stripeCheckoutOrder, openStripeSession, reconcileStripeCheckout, stripePayments, stripeCheckoutMode, stripeConnection } from "@/lib/stripe-checkout";
+import { stripeCheckoutOrder, openStripeSession, reconcileStripeCheckout, stripePayments, stripeCheckoutMode, stripeConnection, stripeErrorDetails } from "@/lib/stripe-checkout";
 import { processStripeInbox } from "@/lib/stripe-worker";
 import { releaseStripeReview } from "@/lib/stripe-review-release";
 import { enqueueStripeEvent, verifyStripeEvent } from "@/lib/stripe-webhook";
@@ -25,6 +25,18 @@ function signedEvent(event = fixture) {
   const payload = JSON.stringify(event);
   return { body: Buffer.from(payload), signature: Stripe.webhooks.generateTestHeaderString({ payload, secret }) };
 }
+
+test("checkout identifies Stripe SDK errors by type and excludes the raw message", () => {
+  const error = new Stripe.errors.StripePermissionError({
+    message: "Provider response with potentially sensitive details",
+    statusCode: 403, requestId: "req_fixture"
+  });
+  assert.equal(error.name, "Error");
+  assert.deepEqual(stripeErrorDetails(error), {
+    type: "StripePermissionError", status: 403, code: undefined, param: undefined, requestId: "req_fixture"
+  });
+  assert.equal(stripeErrorDetails(new Error("Database connection timed out")), undefined);
+});
 
 test("Stripe verification accepts the original bytes and rejects altered bodies or wrong secrets", () => {
   const { body, signature } = signedEvent();
@@ -92,6 +104,7 @@ function stripeFixture(livemode: boolean) {
     checkout: { sessions: {
       create: async (params: Stripe.Checkout.SessionCreateParams) => {
         createCount++;
+        assert.equal(params.managed_payments?.enabled, false);
         assert.deepEqual(params.allowed_payment_method_types, ["card"]);
         assert.equal(params.payment_intent_data?.capture_method, "manual");
         assert.equal(params.metadata?.pixel_globe_rush_attempt, params.payment_intent_data?.metadata?.pixel_globe_rush_attempt);

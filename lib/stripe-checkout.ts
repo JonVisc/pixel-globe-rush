@@ -30,6 +30,11 @@ export function stripeClient(livemode: boolean) {
   return key ? new Stripe(key, { timeout: 5000, maxNetworkRetries: 1 }) : null;
 }
 
+export function stripeErrorDetails(error: unknown) {
+  if (!(error instanceof Stripe.errors.StripeError)) return undefined;
+  return { type: error.type, status: error.statusCode, code: error.code, param: error.param, requestId: error.requestId };
+}
+
 function stripeConfiguration() {
   const livemode = process.env.VERCEL_ENV === "production";
   const key = stripeKey(livemode);
@@ -118,6 +123,7 @@ export async function openStripeSession(pool: Pool, { stripe, livemode }: Stripe
   if (expiresAt - Date.now() / 1000 < 1805) throw unknownPayment();
   const session = await stripe.checkout.sessions.create({
     mode: "payment",
+    managed_payments: { enabled: false },
     allowed_payment_method_types: ["card"],
     adaptive_pricing: { enabled: false },
     line_items: [{ quantity: order.amountCents / PIXEL_PRICE_CENTS,

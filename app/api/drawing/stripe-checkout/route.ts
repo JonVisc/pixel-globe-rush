@@ -6,7 +6,7 @@ import { getDraft } from "@/lib/drawing-store";
 import { buyerAuthEnabled } from "@/lib/buyer-auth";
 import { PaymentOutcomeUnknown } from "@/lib/payment-provider";
 import { databasePool } from "@/lib/postgres";
-import { openStripeSession, readStripeSession, reconcileStripeCheckout, stripeCheckoutMode, stripeCheckoutOrder, stripePayments, stripeConnection } from "@/lib/stripe-checkout";
+import { openStripeSession, readStripeSession, reconcileStripeCheckout, stripeCheckoutMode, stripeCheckoutOrder, stripePayments, stripeConnection, stripeErrorDetails } from "@/lib/stripe-checkout";
 
 export const runtime = "nodejs";
 
@@ -67,8 +67,13 @@ async function checkout(request: NextRequest, method: "POST" | "PATCH" | "DELETE
     const result = url ? null : await reconcileStripeCheckout(pool, connection, attempt);
     return drawingReply({ draft: await getDraft(pool, session.owner, subject), url, failure: result?.failure }, session.cookie);
   } catch (error) {
-    if (error instanceof PaymentOutcomeUnknown || (error instanceof Error && error.name.startsWith("Stripe"))) {
-      console.error("Stripe checkout request failed", error.name);
+    const details = stripeErrorDetails(error);
+    if (details) {
+      console.error("Stripe checkout request failed", { method, ...details });
+      return drawingReply({ error: "Stripe checkout is temporarily unavailable. Your draft is saved." }, undefined, 503);
+    }
+    if (error instanceof PaymentOutcomeUnknown) {
+      console.error("Stripe checkout outcome is unknown", { method });
       return drawingReply({ error: "Stripe could not confirm the checkout state. Reopen the same checkout to try again." }, undefined, 503);
     }
     return drawingFailure(error);
