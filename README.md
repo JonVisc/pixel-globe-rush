@@ -92,7 +92,7 @@ The database stores the verified account ID and a separate public owner ID. Mock
 
 ### Stripe sandbox checkout
 
-1. In Vercel, scope `STRIPE_SANDBOX_CHECKOUT=1`, the sandbox `STRIPE_SECRET_KEY` (`sk_test_…`), and the Stripe destination’s `STRIPE_WEBHOOK_SECRET` (`whsec_…`) to the staging branch under Preview. Point that deployment at the separate staging database. Keep Cards enabled in the Stripe sandbox’s payment methods.
+1. In Vercel, scope `STRIPE_SANDBOX_CHECKOUT=1`, the sandbox `STRIPE_SECRET_KEY` (`rk_test_…` or `sk_test_…`), and the Stripe destination’s `STRIPE_WEBHOOK_SECRET` (`whsec_…`) to the staging branch under Preview. Point that deployment at the separate staging database. Keep Cards enabled in the Stripe sandbox’s payment methods.
 2. Redeploy staging. Use the sandbox’s **Your account** snapshot destination at `/api/stripe/webhook` and subscribe to the event types in the implementation plan. If the Preview domain uses Vercel Deployment Protection, configure the automation secret in the Stripe destination URL.
 3. Paint an available pixel, open **Checkout**, and select **Continue to Stripe**. In Stripe Checkout, enter `4242 4242 4242 4242` with a future expiry and any three-digit CVC. The app verifies capture when you return. If you close the tab, the signed webhook can finish the purchase. After confirmation, the purchase should appear on a signed-out browser and be unavailable to other buyers.
 
@@ -103,12 +103,14 @@ Refund or dispute events record the provider outcome and retain the pixel claims
 ### Live Stripe checkout on Vercel
 
 1. Complete the mobile and policy launch checks in the implementation plan. In the live Stripe account, enable Cards and set the public Terms of Service URL to `https://<production-domain>/purchase-terms`. Live Checkout requires acceptance and records it on the Checkout Session alongside the app's terms version. Update that version in `lib/stripe-checkout.ts` when you revise the terms.
-2. Create a live **Your account** snapshot webhook at `https://<production-domain>/api/stripe/webhook`. Subscribe to the same events listed for the sandbox in the implementation plan. In Vercel **Production**, configure `STRIPE_SECRET_KEY` with the live `sk_live_…` key and `STRIPE_WEBHOOK_SECRET` with that endpoint's own `whsec_…`. Use the production PostgreSQL database and Clerk credentials. Keep mock and simulated flags disabled and leave the sandbox credentials scoped to Preview.
+2. Create a live **Your account** snapshot webhook at `https://<production-domain>/api/stripe/webhook`. Subscribe to the same events listed for the sandbox in the implementation plan. In Vercel **Production**, configure `STRIPE_SECRET_KEY` with a live `rk_live_…` or `sk_live_…` key and `STRIPE_WEBHOOK_SECRET` with that endpoint's own `whsec_…`. Use the production PostgreSQL database and Clerk credentials. Keep mock and simulated flags disabled and leave the sandbox credentials scoped to Preview.
 3. Set a random Production `CRON_SECRET`. Schedule an authenticated `GET /api/stripe/reconcile` against the production domain using `Authorization: Bearer <CRON_SECRET>`. Deploy with live checkout paused and confirm the job returns HTTP 200. The deploy applies the existing migrations, including `006` if needed.
 4. Set `STRIPE_LIVE_CHECKOUT=1` in Vercel Production and redeploy when ready to accept real payments. Buy one available pixel with a real card. Confirm that Stripe shows one captured payment, the webhook delivery receives HTTP 200 or 202, the share link works while signed out, and a second buyer cannot buy the same pixel.
 5. To pause new purchases, set `STRIPE_LIVE_CHECKOUT=0` and redeploy. Keep the live credentials and scheduler in place so existing Stripe sessions, payment recovery, and financial reviews can finish. Confirm that the review dialog shows the pause and that existing purchases remain public.
 
 For an approved full reversal, run `pnpm run stripe:live:release <refund-or-dispute-id> <operator>` with the production `DATABASE_URL` and live `STRIPE_SECRET_KEY` injected into the command environment. The live command checks the current Stripe outcome and records the release in PostgreSQL.
+
+A restricted key needs write access to Checkout Sessions and Payment Intents for session creation, expiration, authorization cancellation, and capture. It also needs read access to Charges, Refunds, and Disputes for financial review. Verify the assigned permissions in Stripe when testing the purchase and review flows. [Stripe restricted keys](https://docs.stripe.com/keys/restricted-api-keys)
 
 ### Mock drawing data
 

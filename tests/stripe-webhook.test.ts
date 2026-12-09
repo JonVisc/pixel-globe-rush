@@ -10,7 +10,7 @@ import { getDraft, listConfirmedPixels, saveDraft } from "@/lib/drawing-store";
 import type { PixelEntry } from "@/lib/drawing";
 import { COLUMNS } from "@/lib/pixel-grid";
 import type { StripeConnection } from "@/lib/stripe-checkout";
-import { stripeCheckoutOrder, openStripeSession, reconcileStripeCheckout, stripePayments, stripeCheckoutMode } from "@/lib/stripe-checkout";
+import { stripeCheckoutOrder, openStripeSession, reconcileStripeCheckout, stripePayments, stripeCheckoutMode, stripeConnection } from "@/lib/stripe-checkout";
 import { processStripeInbox } from "@/lib/stripe-worker";
 import { releaseStripeReview } from "@/lib/stripe-review-release";
 import { enqueueStripeEvent, verifyStripeEvent } from "@/lib/stripe-webhook";
@@ -186,17 +186,24 @@ test("Stripe checkout separates deployment modes and requires an explicit live o
   process.env.STRIPE_WEBHOOK_SECRET = "whsec_fixture";
   process.env.VERCEL_ENV = "preview";
   assert.equal(stripeCheckoutMode(), "sandbox");
+  process.env.STRIPE_SECRET_KEY = "rk_test_fixture";
+  assert.equal(stripeCheckoutMode(), "sandbox");
+  assert.equal(stripeConnection()?.livemode, false);
   process.env.VERCEL_ENV = "production";
   assert.equal(stripeCheckoutMode(), undefined);
   process.env.STRIPE_SECRET_KEY = "sk_live_fixture";
   assert.equal(stripeCheckoutMode(), "paused");
   process.env.STRIPE_LIVE_CHECKOUT = "1";
   assert.equal(stripeCheckoutMode(), "live");
+  process.env.STRIPE_SECRET_KEY = "rk_live_fixture";
+  assert.equal(stripeCheckoutMode(), "live");
+  assert.equal(stripeConnection()?.livemode, true);
   delete process.env.STRIPE_WEBHOOK_SECRET;
   assert.equal(stripeCheckoutMode(), undefined);
   process.env.STRIPE_WEBHOOK_SECRET = "whsec_fixture";
   process.env.VERCEL_ENV = "preview";
   assert.equal(stripeCheckoutMode(), undefined);
+  assert.equal(stripeConnection(), null);
 });
 
 test("Stripe reconciles a lost capture response, cancels an overlapping authorization, and retains reviewed pixels", postgresRequired, async (t) => {

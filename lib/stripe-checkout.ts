@@ -21,7 +21,8 @@ export function stripeProvider(livemode: boolean) {
 
 function stripeKey(livemode: boolean) {
   const key = process.env.STRIPE_SECRET_KEY?.trim();
-  return key?.startsWith(livemode ? "sk_live_" : "sk_test_") ? key : undefined;
+  const mode = livemode ? "live" : "test";
+  return key?.startsWith(`sk_${mode}_`) || key?.startsWith(`rk_${mode}_`) ? key : undefined;
 }
 
 export function stripeClient(livemode: boolean) {
