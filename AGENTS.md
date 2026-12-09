@@ -8,13 +8,13 @@
 
 ## Build and Development
 
-Use Node.js 22 or later and follow the npm workflow in `README.md`.
+Use Node.js 22 or later and follow the pnpm workflow in `README.md`.
 
-- `npm ci` installs dependencies from `package-lock.json`.
-- `npm run dev` starts the development server at `http://localhost:3000`.
-- `npm run build` creates a production build. Run `npm start` to serve it locally.
-- `npm run lint` runs ESLint with the Next.js Core Web Vitals and TypeScript rules. `npm run typecheck` checks types without emitting JavaScript.
-- `npm test` runs the TypeScript tests in `tests/`.
+- `pnpm install --frozen-lockfile` installs dependencies from `pnpm-lock.yaml`.
+- `pnpm run dev` starts the development server at `http://localhost:3000`.
+- `pnpm run build` creates a production build. Run `pnpm start` to serve it locally.
+- `pnpm run lint` runs ESLint with the Next.js Core Web Vitals and TypeScript rules. `pnpm run typecheck` checks types without emitting JavaScript.
+- `pnpm test` runs the TypeScript tests in `tests/`.
 
 ## Coding Style
 
@@ -22,7 +22,7 @@ Use strict TypeScript, two-space indentation, double quotes, and semicolons. Use
 
 ## Testing
 
-Use Node’s built-in test runner and name test files `*.test.ts`. Mock external services and run `npm test`, lint, and type checks. Manually verify affected interactions in a browser. For grid or UI changes, confirm that a selection keeps the same cell ID when switching views, and check keyboard navigation in the map. For API changes, verify land and water responses and confirm that invalid coordinates return HTTP 400. The globe requires a WebGL 2 browser.
+Use Node’s built-in test runner and name test files `*.test.ts`. Mock external services and run `pnpm test`, lint, and type checks. Manually verify affected interactions in a browser. For grid or UI changes, confirm that a selection keeps the same cell ID when switching views, and check keyboard navigation in the map. For API changes, verify land and water responses and confirm that invalid coordinates return HTTP 400. The globe requires a WebGL 2 browser.
 
 ## Commits and Pull Requests
 

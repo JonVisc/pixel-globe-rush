@@ -4,20 +4,20 @@ Pixel Globe Rush is an interactive atlas built with Next.js 15, React 19, TypeSc
 
 ## Run locally
 
-Use Node.js 22 or later.
+Use Node.js 22 or later and the pnpm version pinned in `package.json`. If Corepack is installed, `corepack enable pnpm` makes the pinned version available.
 
 ```sh
-npm ci
-npm run dev
+pnpm install --frozen-lockfile
+pnpm run dev
 ```
 
-Open http://localhost:3000. To run a production build, use `npm run build` followed by `npm start`. The project also provides `npm run lint` and `npm run typecheck`.
+Open http://localhost:3000. To run a production build, use `pnpm run build` followed by `pnpm start`. The project also provides `pnpm run lint` and `pnpm run typecheck`.
 
 ## Tests
 
-Run `npm test` for the TypeScript tests in `tests/`. They cover the shared grid, click and drag detection, camera easing, location lookups, and Wikipedia links. The place API tests mock the geocoder, so they run without credentials or network access.
+Run `pnpm test` for the TypeScript tests in `tests/`. They cover the shared grid, click and drag detection, camera easing, location lookups, and Wikipedia links. The place API tests mock the geocoder, so they run without credentials or network access.
 
-Run `npx playwright install chromium` once, then `npm run test:browser` for the coastal painting regression. It starts a local mock server and requires no PostgreSQL connection.
+Run `pnpm exec playwright install chromium` once, then `pnpm run test:browser` for the coastal painting regression. It starts a local mock server and requires no PostgreSQL connection.
 
 ## Explore
 
@@ -50,9 +50,9 @@ Set `SITE_URL` on Vercel to the final HTTPS origin when the launch domain is rea
 
 1. Create a PostgreSQL database for Pixel Globe Rush.
 2. Set `DATABASE_URL` in `.env.local` using the connection string for that database.
-3. Run `npm run db:migrate`, then restart the app. The migration command records applied files and can be run again safely.
+3. Run `pnpm run db:migrate`, then restart the app. The migration command records applied files and can be run again safely.
 
-Vercel runs those migrations before each build using the target environment’s `DATABASE_URL`. Use a separate PostgreSQL database for Preview. The database role needs permission to apply the SQL migrations. A migration failure stops the deployment build.
+Set `ENABLE_EXPERIMENTAL_COREPACK=1` in Vercel for Preview and Production to use the pinned pnpm version. Vercel runs those migrations before each build using the target environment’s `DATABASE_URL`. Use a separate PostgreSQL database for Preview. The database role needs permission to apply the SQL migrations. A migration failure stops the deployment build.
 
 An HTTP-only browser cookie identifies each anonymous draft. Previous reservations still expire automatically and can be released from the drawing review. With no database configured, the app still supports browser-only painting and price previews.
 
@@ -63,26 +63,26 @@ Create a dedicated local database named `pixel_globe_rush_benchmark` once. Set `
 ```sh
 createdb -h localhost -U YOUR_LOCAL_ROLE pixel_globe_rush_benchmark
 export BENCHMARK_DATABASE_URL='postgresql://YOUR_LOCAL_ROLE:YOUR_LOCAL_PASSWORD@localhost:5432/pixel_globe_rush_benchmark'
-npm run bench:pixels
+pnpm run bench:pixels
 ```
 
 The benchmark applies the normal migrations and populates 100,000, 250,000, 500,000, 750,000, and then every currently purchasable cell. A seeded shuffle places pixel-art badges across the globe. The fixture uses confirmed drawings, owners, and content records with fictional brands and reserved `.invalid` URLs. Each stage reports storage and index sizes, query timings, index plans, and the size of a complete uncompressed pixel feed. These timings use one local client and omit HTTP latency and rendering.
 
 ```sh
-npm run bench:pixels -- measure       # measure the current rows
-npm run bench:pixels -- reset         # clear benchmark rows and keep schema/indexes
-npm run bench:pixels -- run 500000    # seed one tier after reset
-npm run bench:pixels -- reset
-npm run bench:pixels -- run grid      # upper bound including all water cells
+pnpm run bench:pixels measure       # measure the current rows
+pnpm run bench:pixels reset         # clear benchmark rows and keep schema/indexes
+pnpm run bench:pixels run 500000    # seed one tier after reset
+pnpm run bench:pixels reset
+pnpm run bench:pixels run grid      # upper bound including all water cells
 ```
 
-Run `DATABASE_URL="$BENCHMARK_DATABASE_URL" npm run dev` to inspect the artwork in the app. The benchmark command requires a local connection and checks the database marker before clearing any rows. `reset` also clears drafts or other activity created while using this benchmark database.
+Run `DATABASE_URL="$BENCHMARK_DATABASE_URL" pnpm run dev` to inspect the artwork in the app. The benchmark command requires a local connection and checks the database marker before clearing any rows. `reset` also clears drafts or other activity created while using this benchmark database.
 
 ### PostgreSQL simulated checkout
 
-Point `DATABASE_URL` at a separate test database and run `npm run db:migrate`. Set `PIXEL_SIMULATED_CHECKOUT=1` for `npm run dev` and leave `PIXEL_DRAWING_MOCK` disabled. Choose **Checkout**, then **Start simulated checkout**. Try a successful or declined payment, or interrupt capture. After an interruption, reopen the review and choose **Check simulated payment** to resume the same attempt. This mode runs only in development and uses its own simulated payment ledger.
+Point `DATABASE_URL` at a separate test database and run `pnpm run db:migrate`. Set `PIXEL_SIMULATED_CHECKOUT=1` for `pnpm run dev` and leave `PIXEL_DRAWING_MOCK` disabled. Choose **Checkout**, then **Start simulated checkout**. Try a successful or declined payment, or interrupt capture. After an interruption, reopen the review and choose **Check simulated payment** to resume the same attempt. This mode runs only in development and uses its own simulated payment ledger.
 
-Run the browser scenario with `TEST_CHECKOUT_DATABASE_URL` set to an empty, migrated test database and `npm run test:browser -- --workers=1 simulated-checkout.spec.ts`.
+Run the browser scenario with `TEST_CHECKOUT_DATABASE_URL` set to an empty, migrated test database and `pnpm run test:browser --workers=1 simulated-checkout.spec.ts`.
 
 ### Buyer sign-in
 
@@ -92,7 +92,7 @@ The database stores the verified account ID and a separate public owner ID. Mock
 
 ### Mock drawing data
 
-Run `PIXEL_DRAWING_MOCK=1 npm run dev` to test painting, drafts, conflicts, and simulated purchases without connecting to PostgreSQL. The mock seeds a 3×3 color grid on the Senegal coast near cell `1482:387`. Colored cells in that sample are already owned and uncolored cells are available. Choose **Checkout**, then **Start mock checkout** and **Confirm mock payment**.
+Run `PIXEL_DRAWING_MOCK=1 pnpm run dev` to test painting, drafts, conflicts, and simulated purchases without connecting to PostgreSQL. The mock seeds a 3×3 color grid on the Senegal coast near cell `1482:387`. Colored cells in that sample are already owned and uncolored cells are available. Choose **Checkout**, then **Start mock checkout** and **Confirm mock payment**.
 
 Mock ownership and holds reset when the dev server restarts. Mock drafts use separate browser storage and a separate session cookie. Production always uses PostgreSQL when configured.
 
@@ -102,7 +102,7 @@ Set a long random `PIXEL_CONFIRMATION_TOKEN` on the server for your payment inte
 
 Confirmation checks that the hold is still active and its stored total matches the payment. It then locks all of the held pixels in the same transaction. Retrying with the same payment reference and hold ID returns the confirmed drawing. Checkout and payment-provider verification belong in the calling integration.
 
-Run `TEST_DATABASE_URL=postgresql://... npm test` to include the PostgreSQL integration test. The test creates and removes an isolated schema.
+Run `TEST_DATABASE_URL=postgresql://... pnpm test` to include the PostgreSQL integration test. The test creates and removes an isolated schema.
 
 ## Geographic grid
 

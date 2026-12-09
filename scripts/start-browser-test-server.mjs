@@ -8,7 +8,7 @@ import { fileURLToPath } from "node:url";
 const root = path.resolve(import.meta.dirname, "..");
 const directory = await mkdtemp(path.join(tmpdir(), "pixel-globe-rush-browser-"));
 const files = ["app", "components", "data", "lib", "public", "middleware.ts", "next.config.ts",
-  "next-env.d.ts", "package.json", "package-lock.json", "tsconfig.json"];
+  "next-env.d.ts", "package.json", "pnpm-lock.yaml", "tsconfig.json"];
 
 try {
   // Next writes both build artifacts and TypeScript declarations during development.

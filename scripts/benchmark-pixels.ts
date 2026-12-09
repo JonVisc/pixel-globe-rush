@@ -169,7 +169,7 @@ async function main() {
   const [command = "run", size, ...extra] = process.argv.slice(2);
   if (extra.length || !["run", "measure", "reset"].includes(command) ||
       (size && (command !== "run" || ![...tiers.map(String), "full", "grid"].includes(size)))) {
-    throw new Error("Usage: npm run bench:pixels -- run [100000|250000|500000|750000|full|grid], measure, or reset");
+    throw new Error("Usage: pnpm run bench:pixels run [100000|250000|500000|750000|full|grid], measure, or reset");
   }
   const connection = benchmarkConnection();
   const pool = new Pool({ connectionString: connection, max: 4, connectionTimeoutMillis: 5000 });
