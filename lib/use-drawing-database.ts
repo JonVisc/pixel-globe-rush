@@ -9,7 +9,7 @@ type DraftReply = DraftState | { enabled: false } | { enabled: true; linkRequire
 const checkoutProblems: Record<string, string> = {
   unavailable_pixels: "Another buyer secured some of these pixels. No payment was captured and your draft is saved.",
   stale_draft: "The draft changed during checkout. Your edits are saved. Review it again to continue.",
-  payment_declined: "The simulated payment was declined. Your draft is saved."
+  payment_declined: "The payment was declined. Your draft is saved."
 };
 
 async function request<T>(path: string, method = "GET", body?: unknown, signal?: AbortSignal): Promise<T> {
@@ -33,6 +33,7 @@ export function useDrawingDatabase(
   const [status, setStatus] = useState<DatabaseStatus>("loading");
   const [mock, setMock] = useState(false);
   const [simulatedCheckout, setSimulatedCheckout] = useState(false);
+  const [stripeCheckout, setStripeCheckout] = useState(false);
   const [requireSignIn, setRequireSignIn] = useState(false);
   const [signedIn, setSignedIn] = useState(false);
   const [drawing, setDrawing] = useState<Drawing | null>(null);
@@ -126,6 +127,7 @@ export function useDrawingDatabase(
       if (draft.account) selectAccountStorage(draft.account.publicId, linking);
       setMock(Boolean(draft.mock));
       setSimulatedCheckout(Boolean(draft.simulatedCheckout));
+      setStripeCheckout(Boolean(draft.stripeCheckout));
       setRequireSignIn(Boolean(draft.requireSignIn));
       setSignedIn(Boolean(draft.account));
       ready.current = true;
@@ -246,11 +248,13 @@ export function useDrawingDatabase(
       try {
         if (action === "POST" && saveFailed.current) throw new Error("Save your draft before checking out.");
         const payload = action === "POST" ? { id: checkoutRequestId.current ??= crypto.randomUUID(), revision: revision.current } : { id, scenario };
-        const result = await request<{ draft: DraftState; failure?: string }>("/api/drawing/simulated-checkout", action, payload);
+        const endpoint = stripeCheckout ? "/api/drawing/stripe-checkout" : "/api/drawing/simulated-checkout";
+        const result = await request<{ draft: DraftState; failure?: string; url?: string }>(endpoint, action, payload);
         checkoutRequestId.current = undefined;
         accept(result.draft);
         if (result.draft.drawing?.state === "confirmed") restore(result.draft.pixels);
         if (result.failure) setProblem(checkoutProblems[result.failure] ?? "");
+        if (result.url) window.location.assign(result.url);
       } catch (error) {
         setProblem(error instanceof Error ? error.message : "The checkout could not be updated.");
         // The request may have committed before the connection closed.
@@ -268,10 +272,10 @@ export function useDrawingDatabase(
         setBusy(false);
       }
     });
-  }, [accept, refreshLocked, restore]);
+  }, [accept, refreshLocked, restore, stripeCheckout]);
 
   return {
-    status, mock, simulatedCheckout, requireSignIn, signedIn, drawing, locked, ownershipLoaded, ownershipFailed, pixelOverview,
+    status, mock, simulatedCheckout, stripeCheckout, requireSignIn, signedIn, drawing, locked, ownershipLoaded, ownershipFailed, pixelOverview,
     busy, problem, save, flush, changeHold, changeCheckout,
     hasOverlap: watchOverlap && overlap
   };

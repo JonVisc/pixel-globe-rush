@@ -4,7 +4,7 @@ export type ProviderPayment = PaymentOrder & { state: PaymentState; reference: s
 
 export interface PaymentProvider {
   name: string;
-  authorize(order: PaymentOrder): Promise<ProviderPayment>;
+  authorize(order: PaymentOrder): Promise<ProviderPayment | null>;
   capture(order: PaymentOrder): Promise<ProviderPayment>;
   cancel(order: PaymentOrder): Promise<ProviderPayment>;
   read(order: PaymentOrder): Promise<ProviderPayment | null>;

@@ -146,7 +146,9 @@ function applyPayment(pool: Pool, provider: PaymentProvider, buyer: CheckoutOwne
 export async function completeCheckout(pool: Pool, provider: PaymentProvider, buyer: CheckoutOwner, id: string) {
   let checkout = await withBuyer(pool, buyer, (client) => findCheckout(client, buyer, id, provider));
   if (checkout.status === "pending") {
-    const payment = verify(checkout, await provider.authorize(checkout));
+    const observed = await provider.authorize(checkout);
+    if (!observed) return checkout;
+    const payment = verify(checkout, observed);
     if (payment.state !== "authorized") return applyPayment(pool, provider, buyer, payment);
     checkout = await secureCheckout(pool, provider, buyer, id);
   }

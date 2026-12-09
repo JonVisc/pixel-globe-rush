@@ -12,6 +12,7 @@
     "test": "node --import tsx --test tests/*.test.ts",
     "test:browser": "playwright test",
     "db:migrate": "node scripts/migrate-db.mjs",
+    "stripe:sandbox:release": "node --import tsx scripts/release-stripe-sandbox-review.ts",
     "bench:pixels": "node --import tsx scripts/benchmark-pixels.ts"
   },
   "dependencies": {

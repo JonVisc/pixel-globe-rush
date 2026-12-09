@@ -18,6 +18,7 @@ export type DraftState = {
   enabled: true;
   mock?: true;
   simulatedCheckout?: true;
+  stripeCheckout?: true;
   requireSignIn?: true;
   account?: { publicId: string };
   pixels: PixelEntry[];

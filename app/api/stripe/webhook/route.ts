@@ -1,7 +1,11 @@
+import { after } from "next/server";
 import { databasePool } from "@/lib/postgres";
+import { stripeSandboxClient } from "@/lib/stripe-checkout";
 import { enqueueStripeEvent, verifySandboxStripeEvent } from "@/lib/stripe-webhook";
+import { processStripeInbox } from "@/lib/stripe-worker";
 
 export const runtime = "nodejs";
+export const maxDuration = 60;
 
 export async function POST(request: Request) {
   const secret = process.env.STRIPE_WEBHOOK_SECRET?.trim();
@@ -21,6 +25,10 @@ export async function POST(request: Request) {
     const pool = databasePool();
     if (!pool) return Response.json({ error: "Stripe event storage is unavailable." }, { status: 503 });
     const queued = await enqueueStripeEvent(pool, result.event);
+    after(async () => {
+      const stripe = stripeSandboxClient();
+      if (stripe) await processStripeInbox(pool, stripe, result.event.id);
+    });
     return Response.json({ received: true, queued, duplicate: !queued }, { status: queued ? 202 : 200 });
   } catch (error) {
     console.error("Stripe webhook intake failed", error instanceof Error ? error.name : "UnknownError");

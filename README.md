@@ -90,6 +90,16 @@ Configure email sign-in in a Clerk application and set `NEXT_PUBLIC_CLERK_PUBLIS
 
 The database stores the verified account ID and a separate public owner ID. Mock mode and local development without authentication keys support anonymous painting.
 
+### Stripe sandbox checkout
+
+1. In Vercel, scope `STRIPE_SANDBOX_CHECKOUT=1`, the sandbox `STRIPE_SECRET_KEY` (`sk_test_…`), and the Stripe destination’s `STRIPE_WEBHOOK_SECRET` (`whsec_…`) to the staging branch under Preview. Point that deployment at the separate staging database. Keep Cards enabled in the Stripe sandbox’s payment methods.
+2. Redeploy staging. Use the sandbox’s **Your account** snapshot destination at `/api/stripe/webhook` and subscribe to the event types in the implementation plan. If the Preview domain uses Vercel Deployment Protection, configure the automation secret in the Stripe destination URL.
+3. Paint an available pixel, open **Checkout**, and select **Continue to Stripe**. In Stripe Checkout, enter `4242 4242 4242 4242` with a future expiry and any three-digit CVC. The app verifies capture when you return. If you close the tab, the signed webhook can finish the purchase. After confirmation, the purchase should appear on a signed-out browser and be unavailable to other buyers.
+
+For recovery without the buyer's browser, set a random `CRON_SECRET` in staging and schedule an authenticated `GET /api/stripe/reconcile` against the staging URL. Pass `Authorization: Bearer <CRON_SECRET>` and the Vercel automation bypass credential when required. Vercel's built-in cron only invokes Production deployments, so use a scheduler that can target Preview. The webhook also reconciles the individual event after storing it. Sandbox checkout is disabled on Vercel Production.
+
+Refund or dispute events record the provider outcome and retain the pixel claims during review. From a terminal configured with staging's database and Stripe sandbox key, an operator can run `pnpm run stripe:sandbox:release <refund-or-dispute-id> <operator>` after a verified full reversal. The command rechecks the Stripe outcome, releases the claims in a transaction, and records the operator and timestamp. The public feed cache refreshes on its normal expiry.
+
 ### Mock drawing data
 
 Run `PIXEL_DRAWING_MOCK=1 pnpm run dev` to test painting, drafts, conflicts, and simulated purchases without connecting to PostgreSQL. The mock seeds a 3×3 color grid on the Senegal coast near cell `1482:387`. Colored cells in that sample are already owned and uncolored cells are available. Choose **Checkout**, then **Start mock checkout** and **Confirm mock payment**.

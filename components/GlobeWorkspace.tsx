@@ -63,6 +63,7 @@ export default function GlobeWorkspace({ sharedPixels, origin }: { sharedPixels?
   const [brushSize, setBrushSize] = useState<BrushSize>(1);
   const [paintColor, setPaintColor] = useState("#ff8b38");
   const [reviewing, setReviewing] = useState(false);
+  const [returnedFromStripe, setReturnedFromStripe] = useState(false);
   const [ownedLookup, setOwnedLookup] = useState<{ index: number; selection: OwnedPixelSelection | null; failed?: true } | null>(null);
   const [contentRevision, setContentRevision] = useState(0);
   const [contentEdit, setContentEdit] = useState<{ anchor: number; indices: number[] } | null>(null);
@@ -158,14 +159,27 @@ export default function GlobeWorkspace({ sharedPixels, origin }: { sharedPixels?
   }, [contentRevision, database.signedIn, selectedIndex, selectedIsOwned]);
 
   useEffect(() => {
-    if (database.status !== "ready" || !database.signedIn || !draft.painted.size) return;
+    if (database.status !== "ready") return;
     const url = new URL(window.location.href);
-    if (url.searchParams.get("resume") !== "review") return;
+    const resume = url.searchParams.get("resume");
+    if ((resume === "stripe" || resume === "stripe_cancel") && database.stripeCheckout && database.drawing) {
+      setReturnedFromStripe(resume === "stripe");
+    } else if (resume !== "review" || !database.signedIn || !draft.painted.size) {
+      return;
+    }
     url.searchParams.delete("resume");
     window.history.replaceState(window.history.state, "", url);
     setPaintMode(true);
     setReviewing(true);
-  }, [database.signedIn, database.status, draft.painted.size]);
+  }, [database.drawing, database.signedIn, database.status, database.stripeCheckout, draft.painted.size]);
+
+  const { drawing: checkoutDrawing, busy: checkoutBusy, changeCheckout, stripeCheckout } = database;
+  useEffect(() => {
+    if (!returnedFromStripe || !reviewing || !stripeCheckout || checkoutBusy ||
+        (checkoutDrawing?.state !== "checkout" && checkoutDrawing?.state !== "securing")) return;
+    const timer = window.setTimeout(() => changeCheckout("PATCH", checkoutDrawing.id), 2500);
+    return () => window.clearTimeout(timer);
+  }, [changeCheckout, checkoutBusy, checkoutDrawing, returnedFromStripe, reviewing, stripeCheckout]);
 
   function changePaintMode(active: boolean) {
     input.end();
@@ -499,9 +513,17 @@ export default function GlobeWorkspace({ sharedPixels, origin }: { sharedPixels?
               input.end();
               database.changeCheckout(action, id, scenario);
             } : undefined}
+            stripe={database.stripeCheckout ? (action, id) => {
+              input.end();
+              setReturnedFromStripe(false);
+              database.changeCheckout(action, id);
+            } : undefined}
             hasOverlap={database.hasOverlap}
             mock={database.mock} confirmMock={draft.confirmMock}
-            close={() => setReviewing(false)} />
+            close={() => {
+              setReturnedFromStripe(false);
+              setReviewing(false);
+            }} />
         )}
 
         {showPaintPrompt && (
