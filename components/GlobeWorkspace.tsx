@@ -4,6 +4,7 @@ import dynamic from "next/dynamic";
 import Link from "next/link";
 import { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState } from "react";
 import type { PointerEvent } from "react";
+import { CloseButton } from "@/components/Button";
 import EqualAreaMap from "@/components/EqualAreaMap";
 import CopyPurchaseLink from "@/components/CopyPurchaseLink";
 import PixelContentEditor from "@/components/PixelContentEditor";
@@ -50,6 +51,7 @@ export default function GlobeWorkspace({ sharedPixels, origin }: { sharedPixels?
   const [view, setView] = useState<View>("globe");
   const [selected, setSelected] = useState<PixelCell | null>(null);
   const [searchedPlace, setSearchedPlace] = useState<PlaceSearchResult | null>(null);
+  const [searchReset, setSearchReset] = useState(0);
   const [dismissedPaintPrompt, setDismissedPaintPrompt] = useState<string | null>(null);
   const [lookup, setLookup] = useState<Lookup | null>(null);
   const [offset, setOffset] = useState(CENTER);
@@ -376,7 +378,7 @@ export default function GlobeWorkspace({ sharedPixels, origin }: { sharedPixels?
           pixelOverview={database.pixelOverview} highlights={highlights} paintInput={paintInput} areaFrame={focusArea?.frame.map} />}
 
         <div className="workspace-sidebar" ref={panel}>
-          <PlaceSearch onChoose={(place) => {
+          <PlaceSearch key={searchReset} onChoose={(place) => {
             input.end();
             setSelected(null);
             setContentEdit(null);
@@ -385,16 +387,19 @@ export default function GlobeWorkspace({ sharedPixels, origin }: { sharedPixels?
           }} />
           {searchedPlace && <div className="place-search-area">
             <span role="status">Approximate area · {searchedPlace.label}</span>
-            <button type="button" className="panel-close" aria-label="Clear search highlight" onClick={() => setSearchedPlace(null)}>×</button>
+            <CloseButton label="Clear search highlight" onClick={() => {
+              setSearchedPlace(null);
+              setSearchReset((current) => current + 1);
+            }} />
           </div>}
           {!paintMode && selected && (
             <aside className="info-panel" aria-label="Location information">
               <div className="panel-topline">
                 <span>LOCATION</span>
-                <button type="button" className="panel-close" onClick={() => {
+                <CloseButton label="Close location details" onClick={() => {
                   setContentEdit(null);
                   setSelected(null);
-                }} aria-label="Close location details">×</button>
+                }} />
               </div>
               <div className="place-details">
                 <h2 aria-live="polite">{title}</h2>
@@ -476,20 +481,15 @@ export default function GlobeWorkspace({ sharedPixels, origin }: { sharedPixels?
         </div>
 
         {paintMode && (
-          <>
-            <p className="paint-mode-banner" role="status">
-              {selectedId ? `Paint mode · Selected pixel ${selectedId}` : "You’re in Paint mode"}
-            </p>
-            <PaintTools tool={activePaintTool} setTool={changePaintTool} size={brushSize} setSize={setBrushSize}
-              color={paintColor} setColor={setPaintColor} count={draft.painted.size} canUndo={draft.canUndo}
-              undo={undo} canRedo={draft.canRedo} redo={redo} storageError={draft.storageError} onReview={() => setReviewing(true)}
-              canReview={draft.painted.size > 0 || database.drawing?.state === "confirmed" || database.drawing?.state === "securing" || database.drawing?.state === "checkout"} editBlocked={editBlocked} note={paintNote}
-              hasOverlap={database.hasOverlap && !reviewing} onClear={draft.clearSelection}
-              onExit={() => {
-                changePaintMode(false);
-                paintToggle.current?.focus();
-              }} />
-          </>
+          <PaintTools tool={activePaintTool} setTool={changePaintTool} size={brushSize} setSize={setBrushSize}
+            color={paintColor} setColor={setPaintColor} count={draft.painted.size} canUndo={draft.canUndo}
+            undo={undo} canRedo={draft.canRedo} redo={redo} storageError={draft.storageError} onReview={() => setReviewing(true)}
+            canReview={draft.painted.size > 0 || database.drawing?.state === "confirmed" || database.drawing?.state === "securing" || database.drawing?.state === "checkout"} editBlocked={editBlocked} note={paintNote}
+            hasOverlap={database.hasOverlap && !reviewing} onClear={draft.clearSelection}
+            onExit={() => {
+              changePaintMode(false);
+              paintToggle.current?.focus();
+            }} />
         )}
         {reviewing && (
           <DrawingReview painted={draft.painted} drawing={database.drawing} ready={database.status === "ready"}
@@ -506,16 +506,18 @@ export default function GlobeWorkspace({ sharedPixels, origin }: { sharedPixels?
 
         {showPaintPrompt && (
           <dialog open className="drawing-review paint-prompt" aria-labelledby="paint-prompt-title">
-            <h2 id="paint-prompt-title">Switch to Paint Mode?</h2>
+            <div className="drawing-review-header">
+              <h2 id="paint-prompt-title">Switch to Paint Mode?</h2>
+              <CloseButton label="Close Paint Mode prompt" onClick={() => {
+                setDismissedPaintPrompt(selectedId ?? null);
+                workspace.current?.focus({ preventScroll: true });
+              }} />
+            </div>
             <div className="drawing-actions">
               <button type="button" className="paint-primary" onClick={() => {
                 changePaintMode(true);
                 workspace.current?.focus({ preventScroll: true });
               }}>Switch to Paint Mode</button>
-              <button type="button" className="panel-dismiss" onClick={() => {
-                setDismissedPaintPrompt(selectedId ?? null);
-                workspace.current?.focus({ preventScroll: true });
-              }}>Keep exploring</button>
             </div>
           </dialog>
         )}

@@ -98,11 +98,21 @@ test("a coastal brush stroke keeps eligible cells through undo, redo, and reload
   await expect.poll(savedPixels).toEqual(expected);
   await verifyReview();
   await review.click();
+  const closeButton = dialog.getByRole("button", { name: "Close drawing review" });
+  await expect(dialog.getByRole("heading", { name: "Review drawing" })).toBeVisible();
+  await expect(closeButton).toHaveCSS("background-color", "rgb(114, 39, 48)");
   await dialog.getByRole("button", { name: "Start mock checkout" }).click();
   await expect(dialog.getByRole("heading", { name: "Mock checkout ready" })).toBeVisible();
+  await expect(closeButton).toHaveCSS("background-color", "rgb(114, 39, 48)");
   await expect(dialog.getByRole("button", { name: "Cancel mock checkout" })).toBeVisible();
   await dialog.getByRole("button", { name: "Confirm mock payment" }).click();
   await expect(dialog.getByRole("heading", { name: "Drawing confirmed" })).toBeVisible();
+  await expect(closeButton).toHaveCSS("background-color", "rgb(114, 39, 48)");
+  await expect(dialog.getByRole("button", { name: "Close", exact: true })).toHaveCSS("background-color", "rgb(114, 39, 48)");
+  await expect(dialog.getByRole("button", { name: "Shareable Link" })).toHaveCSS("background-color", "rgb(20, 36, 55)");
+  const close = (await closeButton.boundingBox())!;
+  const total = (await dialog.locator(".drawing-total").boundingBox())!;
+  expect(total.y - (close.y + close.height)).toBeGreaterThanOrEqual(12);
 });
 
 test("the real drawing review offers no timed reservation", async ({ page }) => {

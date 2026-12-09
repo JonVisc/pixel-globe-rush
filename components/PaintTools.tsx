@@ -2,6 +2,7 @@
 
 import { useEffect, useRef, useState } from "react";
 import Link from "next/link";
+import { Button, CloseButton } from "@/components/Button";
 import CopyPurchaseLink from "@/components/CopyPurchaseLink";
 import { purchaseShareCode } from "@/lib/purchase-share";
 import { formatDollarAmount, formatPixelPrice } from "@/lib/pixel-paint";
@@ -112,7 +113,7 @@ export default function PaintTools({
       <div className="paint-actions">
         <button type="button" className="paint-primary" onClick={onReview} disabled={!canReview}>Checkout</button>
         <button type="button" className="paint-clear" onClick={onClear} disabled={!count || editBlocked}>Clear Selection</button>
-        <button type="button" className="paint-exit" onClick={onExit}>Exit Paint</button>
+        <Button tone="red" onClick={onExit}>Exit Paint</Button>
       </div>
     </section>
   );
@@ -162,11 +163,12 @@ export function DrawingReview({ mock, confirmMock, simulation, painted, drawing,
   }, [held, mock]);
 
   return (
-    <dialog className="drawing-review" ref={dialog} aria-labelledby="drawing-title" onCancel={close}>
+    <dialog className="drawing-review" ref={dialog}
+      aria-labelledby="drawing-title" onCancel={close}>
       <div className="drawing-review-header">
         <h2 id="drawing-title">{confirmed ? "Drawing confirmed" : held ? (mock ? "Mock checkout ready" : "Previous reservation") :
           activeSimulation ? "Simulated checkout" : "Review drawing"}</h2>
-        <button type="button" className="panel-close" onClick={close} aria-label="Close drawing review">×</button>
+        <CloseButton label="Close drawing review" tone="red" onClick={close} />
       </div>
       {colors.size > 0 && !activeSimulation && (
         <ul className="drawing-colors" aria-label="Pixels by color">
@@ -226,7 +228,9 @@ export function DrawingReview({ mock, confirmMock, simulation, painted, drawing,
         </button>}
         {simulation && checkout && <button type="button" className="panel-dismiss" disabled={busy} onClick={() => simulation("DELETE", drawing.id)}>Cancel simulated checkout</button>}
         {ready && !frozen && prepareSignIn && count > 0 && <BuyerSignInButton prepare={prepareSignIn} />}
-        <button type="button" className="panel-dismiss" onClick={close}>{frozen ? "Close" : "Keep painting"}</button>
+        <Button className="panel-dismiss" tone={confirmed ? "red" : "neutral"} onClick={close}>
+          {frozen ? "Close" : "Keep painting"}
+        </Button>
       </div>
     </dialog>
   );

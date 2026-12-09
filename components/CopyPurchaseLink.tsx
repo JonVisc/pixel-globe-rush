@@ -1,6 +1,7 @@
 "use client";
 
 import { useState } from "react";
+import { Button } from "@/components/Button";
 
 export default function CopyPurchaseLink({ code }: { code: string }) {
   const [copied, setCopied] = useState(false);
@@ -20,7 +21,7 @@ export default function CopyPurchaseLink({ code }: { code: string }) {
 
   return (
     <div className="purchase-link">
-      <button type="button" className="panel-dismiss" onClick={copy}>Shareable Link</button>
+      <Button onClick={copy}>Shareable Link</Button>
       {copied && <span role="status">Link copied</span>}
       {manualUrl && <input aria-label="Purchase link" value={manualUrl} readOnly autoFocus
         onFocus={(event) => event.currentTarget.select()} />}

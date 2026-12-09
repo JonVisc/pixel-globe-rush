@@ -59,8 +59,10 @@ test("city search frames both views and leaves the paint draft available", async
   await page.getByRole("button", { name: "Paint", exact: true }).click();
   await expect(area).toBeVisible();
   await expect(page.locator(".paint-count")).toHaveText("1 pixel");
+  await expect(field).toHaveValue("San Diego");
   await page.getByRole("button", { name: "Clear search highlight" }).click();
   await expect(field).toBeVisible();
+  await expect(field).toHaveValue("");
   await expect(map).not.toHaveAttribute("data-search-highlighted", "true");
   expect((await (await page.request.get("/api/drawing")).json()).pixels).toEqual(pixels);
 });
