@@ -19,7 +19,7 @@ export async function isLinkedOwner(pool: Pool, id: string) {
 }
 
 export function linkDrawingOwner(pool: Pool, subject: string, guestId: string | undefined) {
-  return transaction(pool, async (client): Promise<Owner> => {
+  return transaction(pool, async (client): Promise<Owner & { draftLinkPending?: true }> => {
     // A subject can sign in from two browsers before its owner row exists.
     await client.query("SELECT pg_advisory_xact_lock(hashtextextended($1, 0))", [subject]);
     const { rows: [account] } = await client.query<Owner>(
@@ -49,10 +49,13 @@ export function linkDrawingOwner(pool: Pool, subject: string, guestId: string | 
     const { rows: [guestHistory] } = await client.query("SELECT 1 FROM pixel_drawings WHERE owner_id = $1 LIMIT 1", [guest]);
     if (!guestPixels.length && !guestHistory) return account;
 
-    const { rows: [activeHold] } = await client.query(
-      `SELECT 1 FROM pixel_drawings WHERE owner_id = ANY($1::uuid[])
-       AND ((state = 'held' AND expires_at > clock_timestamp()) OR state IN ('checkout', 'securing')) LIMIT 1`, [[guest, account.id]]);
-    if (activeHold) {
+    const { rows: activeDrawings } = await client.query<{ owner_id: string }>(
+      `SELECT DISTINCT owner_id FROM pixel_drawings WHERE owner_id = ANY($1::uuid[])
+       AND ((state = 'held' AND expires_at > clock_timestamp()) OR state IN ('checkout', 'securing'))`, [[guest, account.id]]);
+    if (activeDrawings.some(({ owner_id }) => owner_id === account.id)) {
+      return { ...account, draftLinkPending: true };
+    }
+    if (activeDrawings.length) {
       throw new DrawingError(409, "active_link_hold", "A drawing is on hold. Finish or release it before combining drafts.");
     }
 

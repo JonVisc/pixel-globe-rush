@@ -1,5 +1,5 @@
 import type { NextRequest } from "next/server";
-import { checkoutAttemptId, startCheckout } from "@/lib/checkout-store";
+import { cancelCheckout, checkoutAttemptId, startCheckout } from "@/lib/checkout-store";
 import { databaseDisabled, drawingBody, drawingFailure, drawingReply, validDrawingId } from "@/lib/drawing-http";
 import { drawingSession, signedInSubject } from "@/lib/drawing-session";
 import { getDraft } from "@/lib/drawing-store";
@@ -53,7 +53,9 @@ async function checkout(request: NextRequest, method: "POST" | "PATCH" | "DELETE
         const order = await stripeCheckoutOrder(pool, attempt, livemode);
         if (order?.status === "pending") {
           const checkout = await readStripeSession(pool, connection, order);
-          if (checkout?.status === "open") {
+          if (!checkout) {
+            await cancelCheckout(pool, provider, buyer, attempt);
+          } else if (checkout.status === "open") {
             try {
               await stripe.checkout.sessions.expire(checkout.id, {}, { idempotencyKey: `pgr:expire:${attempt}` });
             } catch (error) {

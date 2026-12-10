@@ -155,7 +155,9 @@ export async function openStripeSession(pool: Pool, { stripe, livemode }: Stripe
     cancel_url: new URL("/?resume=stripe_cancel", origin).href
   }, `pgr:session:${order.id}`);
   await bindStripeSession(pool, order, session, livemode);
-  return session.status === "open" ? session.url : null;
+  // A cancellation can finish while Stripe is creating the session. Never redirect to that session.
+  const current = await stripeCheckoutOrder(pool, order.id, livemode);
+  return current?.status === "pending" && session.status === "open" ? session.url : null;
 }
 
 function verifyIntent(order: PaymentOrder, intent: Stripe.PaymentIntent, livemode: boolean) {
@@ -203,7 +205,8 @@ export function stripePayments(pool: Pool, { stripe, livemode }: StripeConnectio
     read,
     async cancel(order) {
       const session = await readStripeSession(pool, { stripe, livemode }, order);
-      if (!session) throw unknownPayment();
+      // A checkout requires a linked session before the buyer sees its URL or we can authorize capture.
+      if (!session) return { ...order, state: "cancelled", reference: order.id };
       if (session.status === "open") {
         await stripe.checkout.sessions.expire(session.id, {}, { idempotencyKey: `pgr:expire:${order.id}` });
       } else if (typeof session.payment_intent === "object" && session.payment_intent?.status === "requires_capture") {

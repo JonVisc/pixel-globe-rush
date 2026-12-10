@@ -5,7 +5,8 @@ import { test } from "node:test";
 import type { TestContext } from "node:test";
 import { Pool } from "pg";
 import Stripe from "stripe";
-import { startCheckout } from "@/lib/checkout-store";
+import { cancelCheckout, startCheckout } from "@/lib/checkout-store";
+import { linkDrawingOwner } from "@/lib/drawing-owner";
 import { getDraft, listConfirmedPixels, saveDraft } from "@/lib/drawing-store";
 import type { PixelEntry } from "@/lib/drawing";
 import { COLUMNS } from "@/lib/pixel-grid";
@@ -271,6 +272,34 @@ test("checkout recovers a legacy idempotency key without creating a duplicate se
       assert.equal(fake.counts().createCount, 1);
     });
   }
+});
+
+test("sign-in preserves both drafts while the account cancels an unlinked Stripe checkout", postgresRequired, async (t) => {
+  const pool = await isolatedDatabase(t);
+  const fake = stripeFixture(true);
+  const connection = { stripe: fake.stripe, livemode: true };
+  const provider = stripePayments(pool, connection);
+  const subject = "clerk:existing-checkout";
+  const account = await linkDrawingOwner(pool, subject, undefined);
+  const buyer = { owner: account.id, subject };
+  const guest = randomUUID();
+  const pixel = 389 * COLUMNS + 1490;
+  const accountPixels: PixelEntry[] = [[pixel, "#ff8b38"]];
+  const guestPixels: PixelEntry[] = [[pixel + 1, "#63c9f4"]];
+  await saveDraft(pool, buyer.owner, accountPixels, 0, subject);
+  await saveDraft(pool, guest, guestPixels, 0);
+  const attempt = await startCheckout(pool, provider, buyer, randomUUID(), 1);
+
+  assert.deepEqual(await linkDrawingOwner(pool, subject, guest), { ...account, draftLinkPending: true });
+  assert.deepEqual((await getDraft(pool, guest)).pixels, guestPixels);
+  assert.deepEqual((await getDraft(pool, buyer.owner, subject)).pixels, accountPixels);
+  assert.equal((await cancelCheckout(pool, provider, buyer, attempt.id)).status, "cancelled");
+  assert.equal(await openStripeSession(pool, connection, attempt, "https://www.pixelgloberush.com"), null);
+  assert.equal(fake.counts().createCount, 0);
+
+  assert.deepEqual(await linkDrawingOwner(pool, subject, guest), account);
+  assert.deepEqual((await getDraft(pool, buyer.owner, subject)).pixels, [...accountPixels, ...guestPixels]);
+  assert.deepEqual((await getDraft(pool, guest)).pixels, []);
 });
 
 test("Stripe reconciles a lost capture response, cancels an overlapping authorization, and retains reviewed pixels", postgresRequired, async (t) => {

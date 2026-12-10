@@ -71,7 +71,8 @@ export default function GlobeWorkspace({ sharedPixels, origin }: { sharedPixels?
     paintMode, previewEligibility: view === "globe" && selected !== null
   });
   const { database, input, undo, redo } = draft;
-  const editBlocked = database.status === "loading" || database.busy || database.drawing?.state === "held" || database.drawing?.state === "securing";
+  const editBlocked = database.status === "loading" || database.busy || database.draftLinkPending ||
+    database.drawing?.state === "held" || database.drawing?.state === "securing";
   const activePaintTool = temporaryMove ? "move" : paintTool;
   const paintInput = paintMode && !editBlocked &&
     (activePaintTool === "eraser" || (activePaintTool === "brush" && draft.brushReady)) ? input : undefined;
@@ -164,14 +165,14 @@ export default function GlobeWorkspace({ sharedPixels, origin }: { sharedPixels?
     const resume = url.searchParams.get("resume");
     if ((resume === "stripe" || resume === "stripe_cancel") && database.stripeCheckout && database.drawing) {
       setReturnedFromStripe(resume === "stripe");
-    } else if (resume !== "review" || !database.signedIn || !draft.painted.size) {
+    } else if (resume !== "review" || !database.signedIn || (!draft.painted.size && !database.draftLinkPending)) {
       return;
     }
     url.searchParams.delete("resume");
     window.history.replaceState(window.history.state, "", url);
     setPaintMode(true);
     setReviewing(true);
-  }, [database.drawing, database.signedIn, database.status, database.stripeCheckout, draft.painted.size]);
+  }, [database.draftLinkPending, database.drawing, database.signedIn, database.status, database.stripeCheckout, draft.painted.size]);
 
   const { drawing: checkoutDrawing, busy: checkoutBusy, changeCheckout, stripeCheckout } = database;
   useEffect(() => {
@@ -498,7 +499,7 @@ export default function GlobeWorkspace({ sharedPixels, origin }: { sharedPixels?
           <PaintTools tool={activePaintTool} setTool={changePaintTool} size={brushSize} setSize={setBrushSize}
             color={paintColor} setColor={setPaintColor} count={draft.painted.size} canUndo={draft.canUndo}
             undo={undo} canRedo={draft.canRedo} redo={redo} storageError={draft.storageError} onReview={() => setReviewing(true)}
-            canReview={draft.painted.size > 0 || database.drawing?.state === "confirmed" || database.drawing?.state === "securing" || database.drawing?.state === "checkout"} editBlocked={editBlocked} note={paintNote}
+            canReview={draft.painted.size > 0 || database.draftLinkPending || database.drawing?.state === "confirmed" || database.drawing?.state === "securing" || database.drawing?.state === "checkout"} editBlocked={editBlocked} note={paintNote}
             hasOverlap={database.hasOverlap && !reviewing} onClear={draft.clearSelection}
             onExit={() => {
               changePaintMode(false);
@@ -508,6 +509,7 @@ export default function GlobeWorkspace({ sharedPixels, origin }: { sharedPixels?
         {reviewing && (
           <DrawingReview painted={draft.painted} drawing={database.drawing} ready={database.status === "ready"}
             prepareSignIn={database.requireSignIn ? draft.prepareSignIn : undefined}
+            combineDrafts={database.draftLinkPending ? database.combineDrafts : undefined}
             busy={database.busy} problem={database.problem} startMockCheckout={draft.startMockCheckout} release={draft.releaseHold}
             simulation={database.simulatedCheckout ? (action, id, scenario) => {
               input.end();

@@ -21,6 +21,7 @@ export type DraftState = {
   stripeCheckout?: "sandbox" | "live" | "paused";
   requireSignIn?: true;
   account?: { publicId: string };
+  draftLinkPending?: true;
   pixels: PixelEntry[];
   revision: number;
   drawing: Drawing | null;

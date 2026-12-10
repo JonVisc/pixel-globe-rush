@@ -121,6 +121,7 @@ export default function PaintTools({
 
 type ReviewProps = {
   prepareSignIn?: () => Promise<boolean>;
+  combineDrafts?: () => Promise<void>;
   mock: boolean;
   confirmMock: () => void;
   simulation?: (action: "POST" | "PATCH" | "DELETE", id?: string, scenario?: Simulation) => void;
@@ -137,7 +138,7 @@ type ReviewProps = {
   close: () => void;
 };
 
-export function DrawingReview({ mock, confirmMock, simulation, stripe, stripeMode, painted, drawing, ready, busy, hasOverlap, problem, startMockCheckout, release, close, prepareSignIn }: ReviewProps) {
+export function DrawingReview({ mock, confirmMock, simulation, stripe, stripeMode, painted, drawing, ready, busy, hasOverlap, problem, startMockCheckout, release, close, prepareSignIn, combineDrafts }: ReviewProps) {
   const dialog = useRef<HTMLDialogElement>(null);
   const [now, setNow] = useState(Date.now);
   const [scenario, setScenario] = useState<Simulation>("success");
@@ -192,6 +193,9 @@ export function DrawingReview({ mock, confirmMock, simulation, stripe, stripeMod
       {simulation && <p className="paint-note">Simulated payment. No money will be charged.</p>}
       {stripeMode === "sandbox" && !confirmed && <p className="paint-note">Stripe sandbox. Use a Stripe test card to try checkout.</p>}
       {problem && <p className="paint-note" role="alert">{problem}</p>}
+      {combineDrafts && <p className="paint-note">{held || activeCheckout
+        ? "Your browser draft is saved. Finish or cancel the existing checkout before combining drafts."
+        : "Your browser draft is ready to combine with your account draft."}</p>}
       {hasOverlap && <DraftOverlapNotice />}
       {confirmed && <p className="paint-note">
         {mock ? "The colors are locked for this mock session." : "Congratulations on your Pixel Globe Rush purchase! The pixels are yours to personalize with a description and a link. Use the shareable link below to show them off."}
@@ -227,18 +231,19 @@ export function DrawingReview({ mock, confirmMock, simulation, stripe, stripeMod
         {ready && !held && !confirmed && mock && (
           <button type="button" className="paint-primary" onClick={startMockCheckout} disabled={busy || !count}>Start mock checkout</button>
         )}
-        {ready && simulation && !prepareSignIn && !frozen && count > 0 && (
+        {ready && simulation && !prepareSignIn && !combineDrafts && !frozen && count > 0 && (
           <button type="button" className="paint-primary" disabled={busy} onClick={() => simulation("POST")}>Start simulated checkout</button>
         )}
         {simulation && activeCheckout && <button type="button" className="paint-primary" disabled={busy} onClick={() => simulation("PATCH", drawing.id, securing ? "success" : scenario)}>
           {securing ? "Check simulated payment" : "Simulate payment"}
         </button>}
         {simulation && checkout && <button type="button" className="panel-dismiss" disabled={busy} onClick={() => simulation("DELETE", drawing.id)}>Cancel simulated checkout</button>}
-        {ready && stripe && stripeMode !== "paused" && !prepareSignIn && ((!frozen && count > 0) || checkout) && (
+        {ready && stripe && stripeMode !== "paused" && !prepareSignIn && ((!combineDrafts && !frozen && count > 0) || checkout) && (
           <Button className="paint-primary" disabled={busy} onClick={() => stripe("POST")}>Continue to Stripe</Button>
         )}
         {stripe && activeCheckout && <Button className="panel-dismiss" disabled={busy} onClick={() => stripe("PATCH", drawing.id)}>Check payment status</Button>}
         {stripe && checkout && <Button className="panel-dismiss" disabled={busy} onClick={() => stripe("DELETE", drawing.id)}>Cancel checkout</Button>}
+        {combineDrafts && !held && !activeCheckout && <Button className="paint-primary" disabled={busy} onClick={combineDrafts}>Combine drafts</Button>}
         {ready && !frozen && prepareSignIn && count > 0 && <BuyerSignInButton prepare={prepareSignIn} />}
         <Button className="panel-dismiss" onClick={close}>
           {frozen ? "Close" : "Keep painting"}

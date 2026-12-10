@@ -44,8 +44,8 @@ export async function POST(request: NextRequest) {
     const draft = await backend.getDraft(account.id, subject);
     return drawingReply({
       ...draft, simulatedCheckout: simulatedCheckoutEnabled() || undefined,
-      stripeCheckout: stripeCheckoutMode() || undefined, account: { publicId: account.publicId }
-    }, null);
+      stripeCheckout: stripeCheckoutMode(), account: { publicId: account.publicId }, draftLinkPending: account.draftLinkPending
+    }, account.draftLinkPending ? undefined : null);
   } catch (error) {
     return drawingFailure(error);
   }

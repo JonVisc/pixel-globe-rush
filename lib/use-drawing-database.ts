@@ -36,6 +36,7 @@ export function useDrawingDatabase(
   const [stripeCheckout, setStripeCheckout] = useState<DraftState["stripeCheckout"]>();
   const [requireSignIn, setRequireSignIn] = useState(false);
   const [signedIn, setSignedIn] = useState(false);
+  const [draftLinkPending, setDraftLinkPending] = useState(false);
   const [drawing, setDrawing] = useState<Drawing | null>(null);
   const [locked, setLocked] = useState<PaintedPixels>(() => new Map());
   const [ownershipLoaded, setOwnershipLoaded] = useState(false);
@@ -124,7 +125,8 @@ export function useDrawingDatabase(
         : reply;
       if (controller.signal.aborted) return;
       if (draft.mock) loadMockDraft();
-      if (draft.account) selectAccountStorage(draft.account.publicId, linking);
+      if (draft.account) selectAccountStorage(draft.account.publicId, linking && !draft.draftLinkPending);
+      setDraftLinkPending(Boolean(draft.draftLinkPending));
       setMock(Boolean(draft.mock));
       setSimulatedCheckout(Boolean(draft.simulatedCheckout));
       setStripeCheckout(draft.stripeCheckout);
@@ -149,6 +151,22 @@ export function useDrawingDatabase(
     });
     return () => controller.abort();
   }, [accept, loadMockDraft, localPixels, refreshLocked, restore, save, selectAccountStorage]);
+
+  const combineDrafts = useCallback(async () => {
+    setBusy(true);
+    setProblem("");
+    try {
+      const draft = await request<DraftState>("/api/drawing", "POST", {});
+      if (draft.account) selectAccountStorage(draft.account.publicId, !draft.draftLinkPending);
+      setDraftLinkPending(Boolean(draft.draftLinkPending));
+      accept(draft);
+      restore(draft.pixels);
+    } catch (error) {
+      setProblem(error instanceof Error ? error.message : "The drafts could not be combined.");
+    } finally {
+      setBusy(false);
+    }
+  }, [accept, restore, selectAccountStorage]);
 
   useEffect(() => {
     if (status !== "ready") return;
@@ -276,7 +294,7 @@ export function useDrawingDatabase(
 
   return {
     status, mock, simulatedCheckout, stripeCheckout, requireSignIn, signedIn, drawing, locked, ownershipLoaded, ownershipFailed, pixelOverview,
-    busy, problem, save, flush, changeHold, changeCheckout,
+    busy, problem, save, flush, changeHold, changeCheckout, draftLinkPending, combineDrafts,
     hasOverlap: watchOverlap && overlap
   };
 }

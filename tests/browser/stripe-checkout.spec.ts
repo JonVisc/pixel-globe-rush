@@ -72,3 +72,40 @@ test("paused live checkout keeps existing payment checks available", async ({ pa
   await expect(dialog.getByRole("button", { name: "Continue to Stripe" })).toHaveCount(0);
   await expect(dialog.getByRole("button", { name: "Check payment status" })).toBeEnabled();
 });
+
+test("returning from sign-in can resolve an existing checkout before combining the guest draft", async ({ page }) => {
+  const storageKey = "pixel-globe-rush:paint-draft:v1";
+  const pixel = 389 * COLUMNS + 1490;
+  const guest: DraftState["pixels"] = [[pixel, "#63c9f4"]];
+  await page.addInitScript(({ key, pixels }) => localStorage.setItem(key, JSON.stringify(pixels)), { key: storageKey, pixels: guest });
+  const draft: DraftState = {
+    enabled: true, stripeCheckout: "live", account: { publicId: "account-fixture" }, draftLinkPending: true,
+    pixels: [[pixel + 1, "#ff8b38"], [pixel + 2, "#ff8b38"]], revision: 1,
+    drawing: { id: "49fc9e71-b73f-4a80-87b9-91c0eb02de9e", state: "checkout", count: 2, amountCents: 200, expiresAt: null }
+  };
+  await page.route("**/api/drawing", (route) => {
+    if (route.request().method() === "GET") return route.fulfill({ json: { enabled: true, linkRequired: true } });
+    if (draft.drawing?.state === "released") {
+      return route.fulfill({ json: { ...draft, draftLinkPending: undefined, revision: 2, pixels: [...guest, ...draft.pixels] } });
+    }
+    return route.fulfill({ json: draft });
+  });
+  await page.route("**/api/drawing/stripe-checkout", (route) => {
+    expect(route.request().method()).toBe("DELETE");
+    expect(route.request().postDataJSON()).toEqual({ id: draft.drawing?.id });
+    draft.drawing = { ...draft.drawing!, state: "released" };
+    return route.fulfill({ json: { draft: { ...draft, draftLinkPending: undefined } } });
+  });
+  await page.goto("/?resume=review");
+  const dialog = page.getByRole("dialog");
+  await expect(dialog.getByRole("heading", { name: "Stripe checkout" })).toBeVisible();
+  await expect(dialog.getByText(/Your browser draft is saved/)).toBeVisible();
+  expect(await page.evaluate((key) => localStorage.getItem(key), storageKey)).toBe(JSON.stringify(guest));
+
+  await dialog.getByRole("button", { name: "Cancel checkout" }).click();
+  await expect(dialog.getByRole("button", { name: "Continue to Stripe" })).toHaveCount(0);
+  await dialog.getByRole("button", { name: "Combine drafts" }).click();
+  await expect(dialog.getByText("$3.00 USD")).toBeVisible();
+  await expect(dialog.getByRole("button", { name: "Continue to Stripe" })).toBeEnabled();
+  expect(await page.evaluate((key) => localStorage.getItem(key), storageKey)).toBeNull();
+});
