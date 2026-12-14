@@ -2,7 +2,9 @@ import { expect, test } from "@playwright/test";
 
 test("the globe shows a loading status until all purchased-pixel bands arrive", async ({ page }) => {
   const releaseBand = Promise.withResolvers<void>();
-  await page.route("**/api/pixels/feed", (route) => route.fulfill({ json: { bands: [{ band: 0, version: "test" }] } }));
+  await page.route("**/api/pixels/feed", (route) => route.fulfill({ json: {
+    bands: [{ band: 0, version: "test" }], inventory: { purchased: 1, remaining: 1_234_567 }
+  } }));
   await page.route("**/api/pixels/feed?band=*", async (route) => {
     await releaseBand.promise;
     await route.fulfill({ body: Buffer.from([244, 1, 0, 0, 248, 108, 44]) });
@@ -13,6 +15,7 @@ test("the globe shows a loading status until all purchased-pixel bands arrive", 
     await page.goto("/");
     await bandRequest;
     await expect(page.getByRole("status").filter({ hasText: "Loading purchased pixels…" })).toBeVisible();
+    await expect(page.getByRole("status", { name: "Pixel inventory" })).toHaveText(/1 Purchased\s*1,234,567 Remaining/);
   } finally {
     releaseBand.resolve();
   }

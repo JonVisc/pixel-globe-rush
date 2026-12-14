@@ -4,6 +4,7 @@ import { drawingFailure, drawingReply } from "@/lib/drawing-http";
 import type { PixelEntry } from "@/lib/drawing";
 import { PIXEL_BAND_COUNT, PIXELS_PER_BAND } from "@/lib/pixel-feed";
 import { encodePixelBand, getPixelBand, getPixelManifest, PixelFeedChanged } from "@/lib/pixel-feed-cache";
+import { loadServerPaintInventory } from "@/lib/server-paint-eligibility";
 
 export const runtime = "nodejs";
 
@@ -29,9 +30,15 @@ export async function GET(request: NextRequest) {
   const mock = mockDrawingBackend();
   try {
     if (rawBand === null) {
-      const manifest = mock ? { bands: [...mockBands(mock)].map(([band, pixels]) => ({ band, version: encodePixelBand(pixels).version })) }
-        : await getPixelManifest();
-      return drawingReply(manifest);
+      if (!mock) return drawingReply(await getPixelManifest());
+      const { eligible, total } = await loadServerPaintInventory();
+      const inventory = { purchased: 0, remaining: total };
+      const bands = [...mockBands(mock)].map(([band, pixels]) => {
+        inventory.purchased += pixels.length;
+        for (const [index] of pixels) if (eligible[index]) inventory.remaining--;
+        return { band, version: encodePixelBand(pixels).version };
+      });
+      return drawingReply({ bands, inventory });
     }
     const band = /^\d+$/.test(rawBand) ? Number(rawBand) : NaN;
     if (!Number.isInteger(band) || band >= PIXEL_BAND_COUNT || !version || !/^[0-9a-f]{64}$/.test(version)) {

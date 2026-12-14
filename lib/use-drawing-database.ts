@@ -3,6 +3,7 @@ import type { DraftState, Drawing, PixelEntry } from "@/lib/drawing";
 import type { PaintedPixels } from "@/lib/pixel-paint";
 import type { Simulation } from "@/lib/simulated-payments";
 import { loadPixelFeed } from "@/lib/pixel-feed";
+import type { PixelInventory } from "@/lib/pixel-feed";
 
 type DatabaseStatus = "loading" | "offline" | "ready" | "failed";
 type DraftReply = DraftState | { enabled: false } | { enabled: true; linkRequired: true };
@@ -41,6 +42,7 @@ export function useDrawingDatabase(
   const [locked, setLocked] = useState<PaintedPixels>(() => new Map());
   const [ownershipLoaded, setOwnershipLoaded] = useState(false);
   const [ownershipFailed, setOwnershipFailed] = useState(false);
+  const [inventory, setInventory] = useState<PixelInventory>();
   const [pixelOverview, setPixelOverview] = useState<Uint8Array>();
   const [draftRevision, setDraftRevision] = useState(0);
   const [overlap, setOverlap] = useState(false);
@@ -69,6 +71,8 @@ export function useDrawingDatabase(
     try {
       const result = await loadPixelFeed(pixelBands.current, signal, pixelBands.current.length ? undefined : (overview) => {
         if (!signal?.aborted && lockedRequest.current === generation) setPixelOverview(overview);
+      }, (counts) => {
+        if (!signal?.aborted && lockedRequest.current === generation) setInventory(counts);
       });
       if (!signal?.aborted && lockedRequest.current === generation) {
         pixelBands.current = result.bands;
@@ -293,7 +297,7 @@ export function useDrawingDatabase(
   }, [accept, refreshLocked, restore, stripeCheckout]);
 
   return {
-    status, mock, simulatedCheckout, stripeCheckout, requireSignIn, signedIn, drawing, locked, ownershipLoaded, ownershipFailed, pixelOverview,
+    status, mock, simulatedCheckout, stripeCheckout, requireSignIn, signedIn, drawing, locked, ownershipLoaded, ownershipFailed, inventory, pixelOverview,
     busy, problem, save, flush, changeHold, changeCheckout, draftLinkPending, combineDrafts,
     hasOverlap: watchOverlap && overlap
   };

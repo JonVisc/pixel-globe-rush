@@ -6,6 +6,8 @@ test.use({ viewport: { width: 375, height: 667 }, isMobile: true, hasTouch: true
 test("a phone-sized map supports pinch zoom, touch painting, undo, and drawing review", async ({ page, context }) => {
   await page.goto("/");
   await expect(page.getByRole("link", { name: "Terms & Conditions", exact: true })).toBeVisible();
+  const inventory = page.getByRole("status", { name: "Pixel inventory" });
+  await expect(inventory).toBeVisible();
   await page.getByRole("button", { name: "Equal-area map" }).tap();
   await expect(page.getByRole("searchbox", { name: "City or town" })).toBeVisible();
   const map = page.locator(".map-canvas");
@@ -32,6 +34,8 @@ test("a phone-sized map supports pinch zoom, touch painting, undo, and drawing r
   for (let scale = 1; scale < 128; scale *= 2) await page.getByRole("button", { name: "Zoom in" }).tap();
   await page.getByRole("button", { name: "Paint", exact: true }).tap();
   await expect(map).toHaveClass(/is-painting/);
+  const [inventoryBox, paintToolsBox] = await Promise.all([inventory.boundingBox(), page.locator(".paint-tools").boundingBox()]);
+  expect(inventoryBox && paintToolsBox && paintToolsBox.y + paintToolsBox.height < inventoryBox.y).toBe(true);
   await page.touchscreen.tap(center.x, center.y);
   await expect(page.locator(".paint-count")).toHaveText("1 pixel");
 

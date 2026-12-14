@@ -558,6 +558,11 @@ export default function GlobeWorkspace({ sharedPixels, origin }: { sharedPixels?
           {pixelLoadFailed ? "Purchased pixels are temporarily unavailable." : "Loading purchased pixels…"}
         </p>}
 
+        {database.inventory && <p className="pixel-inventory" role="status" aria-label="Pixel inventory">
+          <span><strong>{database.inventory.purchased.toLocaleString("en-US")}</strong> Purchased</span>
+          <span><strong>{database.inventory.remaining.toLocaleString("en-US")}</strong> Remaining</span>
+        </p>}
+
         <details className="map-credits">
           <summary>Data credits</summary>
           <div>

@@ -14,6 +14,8 @@ import { editOwnedPixelContent, getOwnedPixelSelection } from "@/lib/pixel-conte
 import { purchaseShareCode } from "@/lib/purchase-share";
 import { cancelCheckout, completeCheckout, recordPaymentReview, startCheckout } from "@/lib/checkout-store";
 import { simulatedPayments } from "@/lib/simulated-payments";
+import { readPixelManifest } from "@/lib/pixel-feed-cache";
+import { loadServerPaintInventory } from "@/lib/server-paint-eligibility";
 
 test("drawing input rejects duplicate or invalid pixels and sorts the accepted selection", () => {
   assert.deepEqual(parseDrawingPixels([[2, "#FF8B38"], [1, "#123456"]]), [[1, "#123456"], [2, "#ff8b38"]]);
@@ -58,6 +60,26 @@ async function migrateCheckout(pool: Pool) {
     await pool.query(await readFile(new URL(`../db/migrations/${name}`, import.meta.url), "utf8"));
   }
 }
+
+test("pixel inventory counts confirmed claims and removes only eligible pixels from the remaining total", {
+  skip: !testDatabase && "Set TEST_DATABASE_URL to exercise a real PostgreSQL database"
+}, async (t) => {
+  const pool = await isolatedDatabase(t);
+  await migrateOwners(pool);
+  const { total, eligible } = await loadServerPaintInventory();
+  assert.deepEqual((await readPixelManifest(pool)).inventory, { purchased: 0, remaining: total });
+
+  const land = 389 * COLUMNS + 1490;
+  const water = eligible.indexOf(0);
+  assert.equal(eligible[land], 1);
+  assert.equal(eligible[land + 1], 1);
+  const paid = await holdDrawing(pool, randomUUID(), selection(land, water), 0);
+  assert(paid.drawing);
+  await confirmDrawing(pool, paid.drawing.id, "inventory-fixture", 200);
+  await holdDrawing(pool, randomUUID(), selection(land + 1), 0);
+
+  assert.deepEqual((await readPixelManifest(pool)).inventory, { purchased: 2, remaining: total - 1 });
+});
 
 test("simulated checkouts compete at capture with one charge, no partial claims, and a preserved losing draft", {
   skip: !testDatabase && "Set TEST_DATABASE_URL to exercise a real PostgreSQL database"
