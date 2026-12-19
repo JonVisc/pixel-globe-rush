@@ -27,8 +27,9 @@ test("camera movement eases in and out and stops at the offset center", () => {
 test("idle rotation starts from the current view and sweeps both hemispheres", () => {
   const orbit = idleGlobeOrbit({ lat: 0, lng: 20 });
   assert.deepEqual(orbit(0), { lat: 0, lng: 20 });
-  assert.deepEqual(orbit(26), { lat: -38, lng: -32 });
-  assert.deepEqual(orbit(78), { lat: 38, lng: -136 });
+  assert.equal(orbit(25).lng, -40);
+  assert.equal(orbit(26).lat, -38);
+  assert.equal(orbit(78).lat, 38);
 
   const polarOrbit = idleGlobeOrbit({ lat: 70, lng: -80 });
   assert.deepEqual(polarOrbit(0), { lat: 70, lng: -80 });

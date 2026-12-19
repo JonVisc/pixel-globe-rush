@@ -17,7 +17,7 @@ export function idleGlobeOrbit({ lat, lng }: { lat: number; lng: number }) {
     const settle = Math.max(0, 1 - elapsedSeconds / 18);
     return {
       lat: latitudeRange * Math.sin(phase) + (lat - startingLatitude) * settle ** 2,
-      lng: lng - 2 * elapsedSeconds
+      lng: lng - 2.4 * elapsedSeconds
     };
   };
 }
