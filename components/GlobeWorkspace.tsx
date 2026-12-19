@@ -54,6 +54,7 @@ export default function GlobeWorkspace({ sharedPixels, origin }: { sharedPixels?
   const [view, setView] = useState<View>("globe");
   const [rotateGlobe, setRotateGlobe] = useState<boolean>();
   const [showWelcome, setShowWelcome] = useState(false);
+  const [showInventory, setShowInventory] = useState(false);
   const [selected, setSelected] = useState<PixelCell | null>(null);
   const [searchedPlace, setSearchedPlace] = useState<PlaceSearchResult | null>(null);
   const [searchReset, setSearchReset] = useState(0);
@@ -81,6 +82,18 @@ export default function GlobeWorkspace({ sharedPixels, origin }: { sharedPixels?
     const startRotating = !sharedPixels && !window.matchMedia("(prefers-reduced-motion: reduce)").matches;
     setRotateGlobe((current) => current ?? startRotating);
   }, [sharedPixels]);
+
+  useEffect(() => {
+    function toggleInventory(event: KeyboardEvent) {
+      if (event.defaultPrevented || event.altKey || event.ctrlKey || event.metaKey || !event.shiftKey ||
+        event.key.toLowerCase() !== "i" || isEditingField(event.target)) return;
+      event.preventDefault();
+      if (!event.repeat) setShowInventory((visible) => !visible);
+    }
+
+    window.addEventListener("keydown", toggleInventory);
+    return () => window.removeEventListener("keydown", toggleInventory);
+  }, []);
 
   useEffect(() => {
     if (sharedPixels || new URLSearchParams(window.location.search).has("resume")) return;
@@ -618,7 +631,7 @@ export default function GlobeWorkspace({ sharedPixels, origin }: { sharedPixels?
           {pixelLoadFailed ? "Purchased pixels are temporarily unavailable." : "Loading purchased pixels…"}
         </p>}
 
-        {database.inventory && <p className="pixel-inventory" role="status" aria-label="Pixel inventory">
+        {showInventory && database.inventory && <p className="pixel-inventory" role="status" aria-label="Pixel inventory">
           <span><strong>{database.inventory.purchased.toLocaleString("en-US")}</strong> Purchased</span>
           <span><strong>{database.inventory.remaining.toLocaleString("en-US")}</strong> Remaining</span>
         </p>}
