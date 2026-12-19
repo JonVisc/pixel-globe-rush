@@ -7,6 +7,21 @@ export function cameraProgress(elapsedMs: number) {
   return progress < 0.5 ? 4 * progress ** 3 : 1 - (-2 * progress + 2) ** 3 / 2;
 }
 
+export function idleGlobeOrbit({ lat, lng }: { lat: number; lng: number }) {
+  const latitudeRange = 38;
+  const startingLatitude = Math.max(-latitudeRange, Math.min(latitudeRange, lat));
+  const startPhase = Math.asin(startingLatitude / latitudeRange);
+
+  return (elapsedSeconds: number) => {
+    const phase = startPhase - 2 * Math.PI * elapsedSeconds / 104;
+    const settle = Math.max(0, 1 - elapsedSeconds / 18);
+    return {
+      lat: latitudeRange * Math.sin(phase) + (lat - startingLatitude) * settle ** 2,
+      lng: lng - 2 * elapsedSeconds
+    };
+  };
+}
+
 export function useCameraTransition() {
   const frame = useRef<number | undefined>(undefined);
   const stop = useCallback(() => {

@@ -5,7 +5,7 @@ import type { GlobeMethods, GlobeProps } from "react-globe.gl";
 import { useCallback, useEffect, useLayoutEffect, useRef, useState } from "react";
 import type { PointerEvent } from "react";
 import { BufferAttribute, BufferGeometry, Points, PointsMaterial } from "three";
-import { useCameraTransition } from "@/lib/camera-transition";
+import { idleGlobeOrbit, useCameraTransition } from "@/lib/camera-transition";
 import { createGlobeSurface } from "@/lib/globe-grid";
 import { cellFromIndex, coordinateToCell, COLUMNS, wrapUnit } from "@/lib/pixel-grid";
 import type { PixelCell } from "@/lib/pixel-grid";
@@ -43,6 +43,7 @@ export default function PixelGlobe({ onSelect, selected, offset, painted, pixelO
   const lastOverviewAltitude = useRef<number | undefined>(undefined);
   const framedArea = useRef<PixelAreaFrame | undefined>(undefined);
   const pointer = useRef<{ id: number; x: number; y: number; movement: number } | null>(null);
+  const rotationFrame = useRef<number | undefined>(undefined);
   const { start: animateCamera, stop: stopCamera } = useCameraTransition();
   const [dimensions, setDimensions] = useState({ width: 0, height: 0 });
   const [ready, setReady] = useState(false);
@@ -193,18 +194,33 @@ export default function PixelGlobe({ onSelect, selected, offset, painted, pixelO
     if (ready && globeRef.current) globeRef.current.controls().enableRotate = !isPainting;
   }, [isPainting, ready]);
 
+  const stopRotation = useCallback(() => {
+    if (rotationFrame.current !== undefined) cancelAnimationFrame(rotationFrame.current);
+    rotationFrame.current = undefined;
+  }, []);
+
   useLayoutEffect(() => {
-    const controls = ready ? globeRef.current?.controls() : undefined;
-    if (!controls) return;
-    if (rotating) stopCamera();
-    controls.autoRotateSpeed = 0.25;
-    controls.autoRotate = rotating;
-  }, [ready, rotating, stopCamera]);
+    const globe = globeRef.current;
+    if (!ready || !rotating || !globe) return;
+    stopCamera();
+    const orbit = idleGlobeOrbit(globe.pointOfView());
+    let elapsed = 0;
+    let previousFrame: number | undefined;
+
+    const rotate = (now: number) => {
+      elapsed += Math.min(0.1, (now - (previousFrame ?? now)) / 1000);
+      previousFrame = now;
+      globe.pointOfView(orbit(elapsed), 0);
+      rotationFrame.current = requestAnimationFrame(rotate);
+    };
+    rotationFrame.current = requestAnimationFrame(rotate);
+    return stopRotation;
+  }, [ready, rotating, stopCamera, stopRotation]);
 
   function pauseForInteraction(target: EventTarget | null) {
     const globe = globeRef.current;
     if (!ready || !globe || target !== globe.renderer().domElement) return;
-    globe.controls().autoRotate = false;
+    stopRotation();
     onPauseRotation();
     stopCamera();
   }
