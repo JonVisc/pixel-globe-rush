@@ -10,6 +10,7 @@ import CopyPurchaseLink from "@/components/CopyPurchaseLink";
 import PixelContentEditor from "@/components/PixelContentEditor";
 import PlaceSearch from "@/components/PlaceSearch";
 import BrandIdentity from "@/components/BrandIdentity";
+import WelcomeDialog from "@/components/WelcomeDialog";
 import SiteInfoLinks from "@/components/SiteInfoLinks";
 import { BuyerAccountMenu } from "@/components/BuyerAccount";
 import PaintTools, { DrawingReview } from "@/components/PaintTools";
@@ -41,6 +42,7 @@ const PixelGlobe = dynamic(() => import("@/components/PixelGlobe"), {
 type View = "globe" | "map";
 type Lookup = { id: string; place?: PlaceInfo; error?: boolean };
 const CENTER: [number, number] = [0, 0];
+const WELCOME_STORAGE_KEY = "pixel-globe-rush:welcome-seen:v1";
 
 function isEditingField(target: EventTarget | null) {
   return target instanceof HTMLElement &&
@@ -50,6 +52,7 @@ function isEditingField(target: EventTarget | null) {
 export default function GlobeWorkspace({ sharedPixels, origin }: { sharedPixels?: PixelEntry[]; origin?: GlobeOrigin }) {
   const [view, setView] = useState<View>("globe");
   const [rotateGlobe, setRotateGlobe] = useState<boolean>();
+  const [showWelcome, setShowWelcome] = useState(false);
   const [selected, setSelected] = useState<PixelCell | null>(null);
   const [searchedPlace, setSearchedPlace] = useState<PlaceSearchResult | null>(null);
   const [searchReset, setSearchReset] = useState(0);
@@ -77,6 +80,25 @@ export default function GlobeWorkspace({ sharedPixels, origin }: { sharedPixels?
     const startRotating = !sharedPixels && !window.matchMedia("(prefers-reduced-motion: reduce)").matches;
     setRotateGlobe((current) => current ?? startRotating);
   }, [sharedPixels]);
+
+  useEffect(() => {
+    if (sharedPixels || new URLSearchParams(window.location.search).has("resume")) return;
+    try {
+      if (localStorage.getItem(WELCOME_STORAGE_KEY)) return;
+    } catch {
+      // The welcome dialog still works when storage is unavailable.
+    }
+    setShowWelcome(true);
+  }, [sharedPixels]);
+
+  function dismissWelcome() {
+    setShowWelcome(false);
+    try {
+      localStorage.setItem(WELCOME_STORAGE_KEY, "1");
+    } catch {
+      // Dismiss the dialog even if the browser cannot remember it.
+    }
+  }
   const editBlocked = database.status === "loading" || database.busy || database.draftLinkPending ||
     database.drawing?.state === "held" || database.drawing?.state === "securing";
   const activePaintTool = temporaryMove ? "move" : paintTool;
@@ -377,7 +399,7 @@ export default function GlobeWorkspace({ sharedPixels, origin }: { sharedPixels?
               <BrandIdentity />
             </Link>
           </h1>
-          <SiteInfoLinks />
+          <SiteInfoLinks onShowWelcome={() => setShowWelcome(true)} />
         </div>
         <div className="topbar-tools">
           <BuyerAccountMenu />
@@ -401,7 +423,7 @@ export default function GlobeWorkspace({ sharedPixels, origin }: { sharedPixels?
         {view === "globe" ? (
           <PixelGlobe key={resetCount} onSelect={select} selected={selected} offset={offset} painted={visiblePaint}
             pixelOverview={database.pixelOverview} highlights={highlights} paintInput={paintInput} focusArea={focusArea} origin={origin}
-            rotating={rotateGlobe === true && !paintMode} onPauseRotation={() => setRotateGlobe(false)}
+            rotating={rotateGlobe === true && !paintMode && !showWelcome} onPauseRotation={() => setRotateGlobe(false)}
             onToggleRotation={paintMode ? undefined : () => setRotateGlobe((current) => !current)} />
         ) : <EqualAreaMap onSelect={select} selected={selected} offset={offset} painted={visiblePaint}
           pixelOverview={database.pixelOverview} highlights={highlights} paintInput={paintInput} areaFrame={focusArea?.frame.map} />}
@@ -544,6 +566,7 @@ export default function GlobeWorkspace({ sharedPixels, origin }: { sharedPixels?
             }} />
         )}
 
+        {showWelcome && <WelcomeDialog onClose={dismissWelcome} />}
         {showPaintPrompt && (
           <dialog open className="drawing-review paint-prompt" aria-labelledby="paint-prompt-title">
             <div className="drawing-review-header">

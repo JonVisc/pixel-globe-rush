@@ -27,6 +27,8 @@ button { font: inherit; color: inherit; }
 .site-info-links a { white-space: nowrap; }
 .site-info-links a[aria-current="page"] { text-decoration: underline; text-underline-offset: 4px; }
 .about-link { display: inline-grid; place-items: center; min-height: 36px; padding-inline: 8px; color: var(--cyan); font-size: 12px; }
+button.about-link { border: 0; background: transparent; cursor: pointer; }
+button.about-link:hover { text-decoration: underline; }
 .why-shell { height: auto; min-height: 100dvh; }
 .document-shell { background: radial-gradient(ellipse at 65% 0%, #10263e, transparent 470px), var(--bg); }
 .why-page { width: min(100% - 40px, 660px); margin: 0 auto; padding: clamp(36px, 8vw, 88px) 0; line-height: 1.7; }
@@ -240,6 +242,21 @@ button.ui-button[data-tone="red"]:hover:enabled {
 .drawing-total { display: flex; justify-content: space-between; flex-wrap: wrap; gap: 8px; padding: 12px 0; border-top: 1px solid var(--line); font-size: 13px; }
 .drawing-review-header + .drawing-total { margin-top: 12px; }
 .drawing-review .paint-primary { margin-top: 6px; }
+
+.welcome-dialog {
+  background: #211a15;
+  border-color: #96633d;
+  box-shadow: 0 12px 44px #01050bc0, inset 0 3px #e39b56;
+}
+.welcome-dialog h2, .welcome-dialog strong { color: #ffc990; }
+.welcome-dialog p, .welcome-dialog ol { font-size: 14px; line-height: 1.6; color: #e5d6c6; }
+.welcome-dialog ol { padding-inline-start: 22px; }
+.welcome-dialog li { padding-inline-start: 3px; margin-block: 9px; }
+.welcome-dialog > button {
+  width: 100%; margin-top: 8px; min-height: 44px; padding: 8px 14px;
+  border: 1px solid #e39b56; border-radius: 6px; background: #ffc080; color: #28170b; font-weight: 800; cursor: pointer;
+}
+.welcome-dialog > button:hover { background: #ffd09f; }
 
 .paint-prompt {
   position: fixed; inset: auto 0 var(--bottom-inset, var(--view-inset)); z-index: 3;

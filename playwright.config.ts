@@ -10,6 +10,10 @@ export default defineConfig({
     browserName: "chromium",
     launchOptions: { args: ["--use-angle=swiftshader", "--enable-unsafe-swiftshader"] },
     contextOptions: { reducedMotion: "reduce" },
+    storageState: {
+      cookies: [],
+      origins: [{ origin: baseURL, localStorage: [{ name: "pixel-globe-rush:welcome-seen:v1", value: "1" }] }]
+    },
     viewport: { width: 1000, height: 650 }
   },
   webServer: {
