@@ -49,6 +49,7 @@ function isEditingField(target: EventTarget | null) {
 
 export default function GlobeWorkspace({ sharedPixels, origin }: { sharedPixels?: PixelEntry[]; origin?: GlobeOrigin }) {
   const [view, setView] = useState<View>("globe");
+  const [rotateGlobe, setRotateGlobe] = useState<boolean>();
   const [selected, setSelected] = useState<PixelCell | null>(null);
   const [searchedPlace, setSearchedPlace] = useState<PlaceSearchResult | null>(null);
   const [searchReset, setSearchReset] = useState(0);
@@ -71,6 +72,11 @@ export default function GlobeWorkspace({ sharedPixels, origin }: { sharedPixels?
     paintMode, previewEligibility: view === "globe" && selected !== null
   });
   const { database, input, undo, redo } = draft;
+
+  useEffect(() => {
+    const startRotating = !sharedPixels && !window.matchMedia("(prefers-reduced-motion: reduce)").matches;
+    setRotateGlobe((current) => current ?? startRotating);
+  }, [sharedPixels]);
   const editBlocked = database.status === "loading" || database.busy || database.draftLinkPending ||
     database.drawing?.state === "held" || database.drawing?.state === "securing";
   const activePaintTool = temporaryMove ? "move" : paintTool;
@@ -170,6 +176,7 @@ export default function GlobeWorkspace({ sharedPixels, origin }: { sharedPixels?
     }
     url.searchParams.delete("resume");
     window.history.replaceState(window.history.state, "", url);
+    setRotateGlobe(false);
     setPaintMode(true);
     setReviewing(true);
   }, [database.draftLinkPending, database.drawing, database.signedIn, database.status, database.stripeCheckout, draft.painted.size]);
@@ -185,6 +192,7 @@ export default function GlobeWorkspace({ sharedPixels, origin }: { sharedPixels?
   function changePaintMode(active: boolean) {
     input.end();
     setContentEdit(null);
+    if (active) setRotateGlobe(false);
     if (active && selected) setDismissedPaintPrompt(selected.id);
     setPaintMode(active);
   }
@@ -380,7 +388,11 @@ export default function GlobeWorkspace({ sharedPixels, origin }: { sharedPixels?
             }}>Paint</button>
           <div className="view-switch" role="group" aria-label="Earth view">
             <button type="button" aria-pressed={view === "globe"} onClick={() => { draft.input.end(); setView("globe"); }}>Globe</button>
-            <button type="button" aria-pressed={view === "map"} onClick={() => { draft.input.end(); setView("map"); }}>Equal-area map</button>
+            <button type="button" aria-pressed={view === "map"} onClick={() => {
+              draft.input.end();
+              setRotateGlobe(false);
+              setView("map");
+            }}>Equal-area map</button>
           </div>
         </div>
       </header>
@@ -388,13 +400,16 @@ export default function GlobeWorkspace({ sharedPixels, origin }: { sharedPixels?
       <section className="workspace" ref={workspace} tabIndex={-1} aria-label="Explore Earth" onPointerUpCapture={logPointerRelease}>
         {view === "globe" ? (
           <PixelGlobe key={resetCount} onSelect={select} selected={selected} offset={offset} painted={visiblePaint}
-            pixelOverview={database.pixelOverview} highlights={highlights} paintInput={paintInput} focusArea={focusArea} origin={origin} />
+            pixelOverview={database.pixelOverview} highlights={highlights} paintInput={paintInput} focusArea={focusArea} origin={origin}
+            rotating={rotateGlobe === true && !paintMode} onPauseRotation={() => setRotateGlobe(false)}
+            onToggleRotation={paintMode ? undefined : () => setRotateGlobe((current) => !current)} />
         ) : <EqualAreaMap onSelect={select} selected={selected} offset={offset} painted={visiblePaint}
           pixelOverview={database.pixelOverview} highlights={highlights} paintInput={paintInput} areaFrame={focusArea?.frame.map} />}
 
         <div className="workspace-sidebar" ref={panel}>
           <PlaceSearch key={searchReset} onChoose={(place) => {
             input.end();
+            setRotateGlobe(false);
             setSelected(null);
             setContentEdit(null);
             setSearchedPlace({ ...place });

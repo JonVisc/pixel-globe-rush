@@ -29,10 +29,14 @@ type Props = {
   paintInput?: PaintInput;
   focusArea?: { indices: number[]; frame: PixelAreaFrame };
   origin?: GlobeOrigin;
+  rotating: boolean;
+  onPauseRotation: () => void;
+  onToggleRotation?: () => void;
 };
 const HOME_VIEW = { lat: 18, lng: -25 };
 
-export default function PixelGlobe({ onSelect, selected, offset, painted, pixelOverview, highlights, paintInput, focusArea, origin = HOME_VIEW }: Props) {
+export default function PixelGlobe({ onSelect, selected, offset, painted, pixelOverview, highlights, paintInput, focusArea,
+  origin = HOME_VIEW, rotating, onPauseRotation, onToggleRotation }: Props) {
   const globeRef = useRef<GlobeMethods | undefined>(undefined);
   const container = useRef<HTMLDivElement>(null);
   const paintPointer = useRef<number | null>(null);
@@ -189,6 +193,22 @@ export default function PixelGlobe({ onSelect, selected, offset, painted, pixelO
     if (ready && globeRef.current) globeRef.current.controls().enableRotate = !isPainting;
   }, [isPainting, ready]);
 
+  useLayoutEffect(() => {
+    const controls = ready ? globeRef.current?.controls() : undefined;
+    if (!controls) return;
+    if (rotating) stopCamera();
+    controls.autoRotateSpeed = 0.25;
+    controls.autoRotate = rotating;
+  }, [ready, rotating, stopCamera]);
+
+  function pauseForInteraction(target: EventTarget | null) {
+    const globe = globeRef.current;
+    if (!ready || !globe || target !== globe.renderer().domElement) return;
+    globe.controls().autoRotate = false;
+    onPauseRotation();
+    stopCamera();
+  }
+
   function paintCell(globe: GlobeMethods, event: PointerEvent<HTMLDivElement>) {
     const bounds = globe.renderer().domElement.getBoundingClientRect();
     const x = event.clientX - bounds.left;
@@ -200,6 +220,7 @@ export default function PixelGlobe({ onSelect, selected, offset, painted, pixelO
 
   function beginPointer(event: PointerEvent<HTMLDivElement>) {
     const globe = globeRef.current;
+    pauseForInteraction(event.target);
     if (!event.isPrimary) {
       pointer.current = null;
       paintPointer.current = null;
@@ -207,7 +228,6 @@ export default function PixelGlobe({ onSelect, selected, offset, painted, pixelO
       return;
     }
     if (event.button !== 0 || !ready || !globe || event.target !== globe.renderer().domElement) return;
-    stopCamera();
     if (paintInput) {
       const cell = paintCell(globe, event);
       if (!cell) return;
@@ -288,7 +308,7 @@ export default function PixelGlobe({ onSelect, selected, offset, painted, pixelO
       onPointerUpCapture={selectAtPointer}
       onPointerCancelCapture={clearPointer}
       onLostPointerCapture={clearPointer}
-      onWheelCapture={stopCamera}>
+      onWheelCapture={(event) => pauseForInteraction(event.target)}>
       {failure && <p className="globe-loading" role="status">{failure}</p>}
       {!surface && !failure && <p className="globe-loading" role="status">Preparing the globe…</p>}
       {surface && dimensions.width > 0 && dimensions.height > 0 && (
@@ -308,6 +328,9 @@ export default function PixelGlobe({ onSelect, selected, offset, painted, pixelO
           animateIn={false}
         />
       )}
+      {ready && onToggleRotation && <div className="map-tools">
+        <button type="button" onClick={onToggleRotation}>{rotating ? "Pause rotation" : "Resume rotation"}</button>
+      </div>}
     </div>
   );
 }
