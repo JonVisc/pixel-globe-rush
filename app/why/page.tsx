@@ -21,7 +21,7 @@ export default function WhyPage() {
       <main className="why-page story-page">
         <div className="story-intro">
           <h1>Why Pixel Globe Rush?</h1>
-          <p>I wanted to build a business around a simple idea. Sell small pieces of a digital globe where people can leave a message, link to a project, or claim a place that matters to them. The starting point was an online pixel billboard. <a href="https://1millionpixel.com/">1millionpixel.com</a></p>
+          <p>I wanted to build a project around a simple idea. Sell small pieces of a digital globe where people can leave a message, link to a project, or claim a place that matters to them. The starting point was an online pixel billboard. <a href="https://1millionpixel.com/">1millionpixel.com</a></p>
         </div>
         <div className="story-sections">
           <section>
@@ -31,6 +31,10 @@ export default function WhyPage() {
           <section>
             <h2>What I wanted to learn</h2>
             <p>I got to work with coastline and place-name datasets I hadn’t used before, measure where PostgreSQL indexes help, and work through the rules for ownership when two people want the same pixel. Even a coastline raises a design question. If a corner of a pixel touches land, should that pixel and its neighbors be available? On this globe, both are.</p>
+          </section>
+          <section>
+            <h2>The business side</h2>
+            <p>Honestly, I think this can be good advertising for businesses, and I&apos;d love for it to help pay off my mortgage. If a business pays for pixels, I want them to get something they&apos;re excited to share, like an ad people can find by zooming in on their headquarters. Putting the original pixel homepage idea on an interactive globe felt like a fun way to give it new life.</p>
           </section>
         </div>
         <p className="story-closing">Nothing revolutionary, but it aligns with my mindset of always learning, always improving and if I can apply it to something that people find interesting, I&apos;m glad you are along for the adventure. :-)</p>
