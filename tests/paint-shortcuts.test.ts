@@ -40,6 +40,22 @@ test("a new stroke discards redo history and history never paints over an owned 
   assert.equal(locked.get(2), "#ab8cff");
 });
 
+test("paint history keeps the latest 30 actions and drops older strokes", () => {
+  const history = createPaintHistory();
+  const pixels = new Map<number, string>();
+  const locked = new Map<number, string>();
+  for (let index = 0; index < 35; index++) {
+    pixels.set(index, "#ff8b38");
+    history.record(new Map([[index, undefined]]));
+  }
+
+  for (let index = 0; index < 30; index++) assert(history.undo(pixels, locked));
+  assert.equal(history.undo(pixels, locked), false);
+  assert.deepEqual([...pixels.keys()], [0, 1, 2, 3, 4]);
+  for (let index = 0; index < 30; index++) assert(history.redo(pixels, locked));
+  assert.equal(pixels.size, 35);
+});
+
 function keys(key: string, modifiers: Partial<Parameters<typeof paintShortcut>[0]> = {}) {
   return paintShortcut({
     key, ctrlKey: false, metaKey: false, shiftKey: false, altKey: false, isComposing: false,

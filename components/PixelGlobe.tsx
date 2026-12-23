@@ -5,7 +5,8 @@ import type { GlobeMethods, GlobeProps } from "react-globe.gl";
 import { useCallback, useEffect, useLayoutEffect, useRef, useState } from "react";
 import type { PointerEvent } from "react";
 import { BufferAttribute, BufferGeometry, Points, PointsMaterial } from "three";
-import { idleGlobeOrbit, useCameraTransition } from "@/lib/camera-transition";
+import { idleGlobeOrbit } from "@/lib/globe-tour";
+import { useCameraTransition } from "@/lib/camera-transition";
 import { createGlobeSurface } from "@/lib/globe-grid";
 import { cellFromIndex, coordinateToCell, COLUMNS, wrapUnit } from "@/lib/pixel-grid";
 import type { PixelCell } from "@/lib/pixel-grid";
@@ -50,6 +51,7 @@ export default function PixelGlobe({ onSelect, selected, offset, painted, photoP
   const [ready, setReady] = useState(false);
   const [surface, setSurface] = useState<ReturnType<typeof createGlobeSurface>>();
   const [failure, setFailure] = useState("");
+  const showRenderer = Boolean(surface && dimensions.width > 0 && dimensions.height > 0);
   const isPainting = Boolean(paintInput);
   const selectedId = selected?.id;
   const selectedLat = selected?.lat;
@@ -110,6 +112,18 @@ export default function PixelGlobe({ onSelect, selected, offset, painted, photoP
       globeSurface?.dispose();
     };
   }, []);
+
+  useLayoutEffect(() => {
+    if (!showRenderer) return;
+    const globe = globeRef.current;
+    if (!globe) return;
+    const renderer = globe.renderer();
+    return () => {
+      globe.pauseAnimation();
+      // The globe library disposes the renderer but leaves its WebGL context active.
+      renderer.forceContextLoss();
+    };
+  }, [showRenderer]);
 
   const onGlobeReady = useCallback(() => {
     setReady(true);
@@ -328,7 +342,7 @@ export default function PixelGlobe({ onSelect, selected, offset, painted, photoP
       onWheelCapture={(event) => pauseForInteraction(event.target)}>
       {failure && <p className="globe-loading" role="status">{failure}</p>}
       {!surface && !failure && <p className="globe-loading" role="status">Preparing the globe…</p>}
-      {surface && dimensions.width > 0 && dimensions.height > 0 && (
+      {surface && showRenderer && (
         <Globe
           ref={globeRef}
           width={dimensions.width}

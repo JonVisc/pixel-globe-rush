@@ -1,3 +1,4 @@
+import { ATLANTIC_CENTER } from "@/lib/atlantic-center";
 import { COLUMNS, coordinateToCell } from "@/lib/pixel-grid";
 import type { PaintedPixels } from "@/lib/pixel-paint";
 
@@ -39,7 +40,7 @@ const letters: Record<string, string[]> = {
 const words = ["PIXEL", "GLOBE", "RUSH"];
 
 function drawAtlanticWordmark(): PaintedPixels {
-  const center = coordinateToCell(28, -43);
+  const center = coordinateToCell(ATLANTIC_CENTER.lat, ATLANTIC_CENTER.lng);
   // These block dimensions look square near the wordmark's latitude.
   const columnsPerDot = 4;
   const rowsPerDot = 3;

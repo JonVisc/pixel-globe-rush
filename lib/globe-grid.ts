@@ -290,6 +290,8 @@ export function createGlobeSurface(land: Land) {
       highlightMap.dispose();
       overview.texture.dispose();
       detail.texture.dispose();
+      overview.context.canvas.width = overview.context.canvas.height = 0;
+      detail.context.canvas.width = detail.context.canvas.height = 0;
     }
   };
 }

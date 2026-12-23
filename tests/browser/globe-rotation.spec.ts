@@ -39,3 +39,19 @@ test("reduced motion starts paused and still allows rotation on request", async 
   await page.getByRole("button", { name: "Exit Paint" }).click();
   await expect(page.getByRole("button", { name: "Resume rotation" })).toBeVisible();
 });
+
+test("leaving the globe releases each renderer's WebGL context", async ({ page }) => {
+  await page.goto("/");
+  for (let visit = 0; visit < 3; visit++) {
+    await expect(page.getByRole("button", { name: "Resume rotation" })).toBeVisible();
+    const context = await page.locator(".globe-wrap canvas").evaluateHandle((canvas: HTMLCanvasElement) => canvas.getContext("webgl2"));
+    try {
+      expect(await context.evaluate((gl) => gl?.isContextLost())).toBe(false);
+      await page.getByRole("button", { name: "Equal-area map" }).click();
+      await expect.poll(() => context.evaluate((gl) => gl?.isContextLost())).toBe(true);
+    } finally {
+      await context.dispose();
+    }
+    if (visit < 2) await page.getByRole("button", { name: "Globe", exact: true }).click();
+  }
+});

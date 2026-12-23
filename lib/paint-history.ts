@@ -1,6 +1,7 @@
 export type PaintChanges = Map<number, string | undefined>;
 
 type Stack = PaintChanges[];
+const MAX_UNDO_ACTIONS = 30;
 
 export function createPaintHistory() {
   const undo: Stack = [];
@@ -25,6 +26,7 @@ export function createPaintHistory() {
   return {
     record(changes: PaintChanges) {
       if (!changes.size) return;
+      if (undo.length === MAX_UNDO_ACTIONS) undo.shift();
       undo.push(changes);
       redo.length = 0;
     },

@@ -1,6 +1,7 @@
 import assert from "node:assert/strict";
 import { test } from "node:test";
-import { cameraProgress, idleGlobeOrbit } from "@/lib/camera-transition";
+import { idleGlobeOrbit, TOUR_SECONDS } from "@/lib/globe-tour";
+import { cameraProgress } from "@/lib/camera-transition";
 import { isPixelDrag, pointerTravel } from "@/lib/pixel-gesture";
 
 test("a stationary click and movement up to 14 CSS pixels can select a cell", () => {
@@ -24,14 +25,25 @@ test("camera movement eases in and out and stops at the offset center", () => {
   assert.equal(cameraProgress(600), 1);
 });
 
-test("idle rotation starts from the current view and sweeps both hemispheres", () => {
-  const orbit = idleGlobeOrbit({ lat: 0, lng: 20 });
-  assert.deepEqual(orbit(0), { lat: 0, lng: 20 });
-  assert.equal(orbit(25).lng, -40);
-  assert.equal(orbit(26).lat, -38);
-  assert.equal(orbit(78).lat, 38);
+test("the tour crosses the date line smoothly and loops at the Atlantic logo", () => {
+  const orbit = idleGlobeOrbit({ lat: 28, lng: -43 });
+  let previous = orbit(0);
+  let crossed = false;
+  for (let i = 1; i <= TOUR_SECONDS * 10; i++) {
+    const point = orbit(i / 10);
+    const delta = point.lng - previous.lng;
+    if (delta > 350) crossed = true;
+    assert.ok(Math.abs((delta + 540) % 360 - 180) < 5);
+    assert.ok(Math.abs(point.lat - previous.lat) < 2);
+    previous = point;
+  }
+  assert.ok(crossed);
+  assert.deepEqual(previous, orbit(0));
+  assert.ok(Math.abs(previous.lat - 28) < 1e-6 && Math.abs(previous.lng + 43) < 1e-6);
+});
 
-  const polarOrbit = idleGlobeOrbit({ lat: 70, lng: -80 });
-  assert.deepEqual(polarOrbit(0), { lat: 70, lng: -80 });
-  assert.ok(polarOrbit(18).lat < 38);
+test("resuming from a manual view starts without a jump", () => {
+  const orbit = idleGlobeOrbit({ lat: 70, lng: -80 });
+  assert.ok(Math.abs(orbit(0).lat - 70) < 1e-6);
+  assert.ok(Math.abs(orbit(0).lng + 80) < 1e-6);
 });

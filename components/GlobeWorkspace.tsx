@@ -28,6 +28,7 @@ import { MAX_DRAWING_PIXELS } from "@/lib/drawing";
 import type { PixelEntry } from "@/lib/drawing";
 import type { OwnedPixelSelection } from "@/lib/pixel-content";
 import { MAX_FRAMED_GLOBE_ANGLE, framePixelArea } from "@/lib/pixel-area";
+import { ATLANTIC_CENTER } from "@/lib/atlantic-center";
 import type { GlobeOrigin } from "@/lib/globe-origin";
 import { nearbyPlacePixels } from "@/lib/place-search";
 import { outlinePixels } from "@/lib/pixel-outline";
@@ -447,7 +448,7 @@ export default function GlobeWorkspace({ sharedPixels, origin }: { sharedPixels?
       <section className="workspace" ref={workspace} tabIndex={-1} aria-label="Explore Earth" onPointerUpCapture={logPointerRelease}>
         {view === "globe" ? (
           <PixelGlobe key={resetCount} onSelect={select} selected={selected} offset={offset} painted={visiblePaint} photoPreviewCells={photoPreviewCells}
-            pixelOverview={database.pixelOverview} highlights={highlights} paintInput={paintInput} focusArea={focusArea} origin={origin}
+            pixelOverview={database.pixelOverview} highlights={highlights} paintInput={paintInput} focusArea={focusArea} origin={rotateGlobe ? ATLANTIC_CENTER : origin}
             rotating={rotateGlobe === true && !paintMode && !showWelcome} onPauseRotation={() => setRotateGlobe(false)}
             onToggleRotation={paintMode ? undefined : () => setRotateGlobe((current) => !current)} />
         ) : <EqualAreaMap onSelect={select} selected={selected} offset={offset} painted={visiblePaint}
