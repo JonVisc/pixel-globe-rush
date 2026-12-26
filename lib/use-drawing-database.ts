@@ -24,6 +24,31 @@ async function request<T>(path: string, method = "GET", body?: unknown, signal?:
   return result as T;
 }
 
+function watchDraftActivity<T>(path: string, update: (value: T | undefined) => void) {
+  const controller = new AbortController();
+  let checking = false;
+  async function check() {
+    if (checking || document.hidden) return;
+    checking = true;
+    try {
+      const result = await request<T>(path, "GET", undefined, controller.signal);
+      if (!controller.signal.aborted) update(result);
+    } catch {
+      if (!controller.signal.aborted) update(undefined);
+    } finally {
+      checking = false;
+    }
+  }
+  void check();
+  const timer = window.setInterval(check, 15_000);
+  window.addEventListener("focus", check);
+  return () => {
+    controller.abort();
+    window.clearInterval(timer);
+    window.removeEventListener("focus", check);
+  };
+}
+
 export function useDrawingDatabase(
   restore: (pixels: PixelEntry[]) => void,
   localPixels: () => PixelEntry[],
@@ -45,6 +70,7 @@ export function useDrawingDatabase(
   const [inventory, setInventory] = useState<PixelInventory>();
   const [pixelOverview, setPixelOverview] = useState<Uint8Array>();
   const [draftRevision, setDraftRevision] = useState(0);
+  const [previews, setPreviews] = useState<PaintedPixels>(() => new Map());
   const [overlap, setOverlap] = useState(false);
   const [busy, setBusy] = useState(false);
   const [problem, setProblem] = useState("");
@@ -186,32 +212,20 @@ export function useDrawingDatabase(
   }, [refreshLocked, status]);
 
   useEffect(() => {
+    if (status !== "ready") return;
+    return watchDraftActivity<{ pixels: PixelEntry[] }>("/api/drawing/previews", (result) => {
+      const entries = result?.pixels ?? [];
+      setPreviews((current) => current.size === entries.length && entries.every(([index, color]) => current.get(index) === color)
+        ? current : new Map(entries));
+    });
+  }, [status]);
+
+  useEffect(() => {
     if (!watchOverlap || status !== "ready" || !draftRevision) {
       setOverlap(false);
       return;
     }
-    const controller = new AbortController();
-    let checking = false;
-    async function check() {
-      if (checking) return;
-      checking = true;
-      try {
-        const result = await request<{ overlap: boolean }>("/api/drawing/overlap", "GET", undefined, controller.signal);
-        if (!controller.signal.aborted) setOverlap(result.overlap);
-      } catch {
-        if (!controller.signal.aborted) setOverlap(false);
-      } finally {
-        checking = false;
-      }
-    }
-    void check();
-    const timer = window.setInterval(check, 15_000);
-    window.addEventListener("focus", check);
-    return () => {
-      controller.abort();
-      window.clearInterval(timer);
-      window.removeEventListener("focus", check);
-    };
+    return watchDraftActivity<{ overlap: boolean }>("/api/drawing/overlap", (result) => setOverlap(Boolean(result?.overlap)));
   }, [draftRevision, status, watchOverlap]);
 
   useEffect(() => {
@@ -297,7 +311,7 @@ export function useDrawingDatabase(
   }, [accept, refreshLocked, restore, stripeCheckout]);
 
   return {
-    status, mock, simulatedCheckout, stripeCheckout, requireSignIn, signedIn, drawing, locked, ownershipLoaded, ownershipFailed, inventory, pixelOverview,
+    status, mock, simulatedCheckout, stripeCheckout, requireSignIn, signedIn, drawing, locked, previews, ownershipLoaded, ownershipFailed, inventory, pixelOverview,
     busy, problem, save, flush, changeHold, changeCheckout, draftLinkPending, combineDrafts,
     hasOverlap: watchOverlap && overlap
   };

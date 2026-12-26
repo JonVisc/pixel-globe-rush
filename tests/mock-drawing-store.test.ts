@@ -4,6 +4,7 @@ import type { TestContext } from "node:test";
 import { NextRequest } from "next/server";
 import { GET as readDraft, PUT as saveDraft } from "@/app/api/drawing/route";
 import { PATCH, POST } from "@/app/api/drawing/hold/route";
+import { GET as readPreviews } from "@/app/api/drawing/previews/route";
 import { GET as readOverlap } from "@/app/api/drawing/overlap/route";
 import { GET as readPublicPixels } from "@/app/api/pixels/route";
 import { GET as readContent, PUT as writeContent } from "@/app/api/pixels/content/route";
@@ -77,7 +78,9 @@ test("mock draft overlap expires with inactivity and compares pixel IDs regardle
   store.saveDraft("second", [[1, "#abcdef"]], 0);
   assert.equal(store.hasDraftOverlap("first"), true);
   assert.equal(store.hasDraftOverlap("second"), true);
+  assert.deepEqual(store.listDraftPreviews("first"), [[1, "#abcdef"]]);
   now += DRAFT_ACTIVITY_MINUTES * 60_000 + 1;
+  assert.deepEqual(store.listDraftPreviews("first"), []);
   assert.equal(store.hasDraftOverlap("first"), false);
   store.saveDraft("second", [[2, "#abcdef"]], 1);
   assert.equal(store.hasDraftOverlap("first"), true);
@@ -121,6 +124,12 @@ test("the mock painting routes persist edits and publish only confirmed pixels",
   const saved: DraftState = await firstSave.json();
   assert.equal(saved.revision, 1);
   assert.deepEqual(saved.pixels, inland);
+
+  const previewUrl = "http://localhost/api/drawing/previews";
+  const preview = await readPreviews(new NextRequest(previewUrl));
+  assert.equal(preview.headers.get("cache-control"), "no-store");
+  assert.deepEqual(await preview.json(), { pixels: [[paris, "#ffd1af"], [paris + 1, "#c1e9fb"]] });
+  assert.deepEqual(await (await readPreviews(new NextRequest(previewUrl, { headers }))).json(), { pixels: [] });
 
   const coastal = 388 * COLUMNS + 1478;
   const editedPixels: PixelEntry[] = [[paris, "#ab8cff"], [coastal, "#63c9f4"]];
@@ -173,6 +182,7 @@ test("the mock painting routes persist edits and publish only confirmed pixels",
   const confirmed: DraftState = await confirmation.json();
   assert.equal(confirmed.drawing?.state, "confirmed");
   assert.deepEqual(confirmed.pixels, []);
+  assert.deepEqual(await (await readPreviews(new NextRequest(previewUrl))).json(), { pixels: [] });
   const publicPixels: PixelEntry[] = [...initialPublic.pixels, ...editedPixels];
   publicPixels.sort(([a], [b]) => a - b);
   assert.deepEqual((await (await readPublicPixels(publicRequest)).json()).pixels, publicPixels);

@@ -1,6 +1,6 @@
 import { randomUUID } from "node:crypto";
 import type { Pool, PoolClient } from "pg";
-import { CONFIRMED_PAGE_SIZE, DRAFT_ACTIVITY_MINUTES, HOLD_MINUTES } from "@/lib/drawing";
+import { CONFIRMED_PAGE_SIZE, DRAFT_ACTIVITY_MINUTES, HOLD_MINUTES, PREVIEW_PIXEL_LIMIT } from "@/lib/drawing";
 import type { DraftState, Drawing, PixelEntry } from "@/lib/drawing";
 import { activeHoldError, DrawingError, expectRevision } from "@/lib/drawing-errors";
 import { PIXEL_PRICE_CENTS } from "@/lib/pixel-paint";
@@ -71,6 +71,25 @@ export async function getDraft(pool: Pool, owner: string, subject?: string): Pro
      FROM owners owner LEFT JOIN pixel_drafts draft ON draft.owner_id = owner.id
      WHERE owner.id = $1 AND owner.auth_subject IS NOT DISTINCT FROM $2`, [owner, subject ?? null]);
   return { enabled: true, ...(rows[0] ?? { pixels: [], revision: 0, drawing: null }) };
+}
+
+export async function listDraftPreviews(pool: Pool, owner: string): Promise<PixelEntry[]> {
+  const { rows } = await pool.query<{ pixel_index: number; color: string }>(
+    `WITH recent AS MATERIALIZED (
+       SELECT (entry->>0)::integer AS pixel_index, entry->>1 AS color, draft.updated_at, draft.owner_id
+       FROM pixel_drafts draft
+       CROSS JOIN LATERAL jsonb_array_elements(draft.pixels) AS entry
+       WHERE draft.owner_id <> $1 AND draft.pixels <> '[]'::jsonb
+         AND draft.updated_at >= statement_timestamp() - make_interval(mins => $2)
+       ORDER BY draft.updated_at DESC, draft.owner_id
+       LIMIT $3
+     )
+     SELECT pixel_index, color FROM recent
+     WHERE NOT EXISTS (
+       SELECT 1 FROM pixel_claims claim WHERE claim.pixel_index = recent.pixel_index AND claim.expires_at IS NULL
+     )
+     ORDER BY updated_at DESC, owner_id`, [owner, DRAFT_ACTIVITY_MINUTES, PREVIEW_PIXEL_LIMIT]);
+  return rows.map(({ pixel_index, color }) => [pixel_index, color]);
 }
 
 export async function hasDraftOverlap(pool: Pool, owner: string, subject?: string) {

@@ -25,7 +25,7 @@ import type { PlaceInfo } from "@/lib/place-info";
 import { formatPixelCount } from "@/lib/pixel-paint";
 import type { BrushSize } from "@/lib/pixel-paint";
 import { usePaintDraft } from "@/lib/use-paint-draft";
-import { MAX_DRAWING_PIXELS } from "@/lib/drawing";
+import { DRAFT_ACTIVITY_MINUTES, MAX_DRAWING_PIXELS } from "@/lib/drawing";
 import type { PixelEntry } from "@/lib/drawing";
 import type { OwnedPixelSelection } from "@/lib/pixel-content";
 import { MAX_FRAMED_GLOBE_ANGLE, framePixelArea } from "@/lib/pixel-area";
@@ -35,7 +35,7 @@ import { nearbyPlacePixels } from "@/lib/place-search";
 import { outlinePixels } from "@/lib/pixel-outline";
 import type { PlaceSearchResult } from "@/lib/place-search";
 import { atlanticWordmark } from "@/lib/atlantic-wordmark";
-import { exampleAdPixels, photoAdPixelIndices } from "@/lib/example-ads";
+import { useDemoArt } from "@/lib/simulation/use-demo-art";
 
 const PixelGlobe = dynamic(() => import("@/components/PixelGlobe"), {
   ssr: false,
@@ -77,8 +77,9 @@ export default function GlobeWorkspace({ sharedPixels, origin }: { sharedPixels?
   const [ownedLookup, setOwnedLookup] = useState<{ index: number; selection: OwnedPixelSelection | null; failed?: true } | null>(null);
   const [contentRevision, setContentRevision] = useState(0);
   const [contentEdit, setContentEdit] = useState<{ anchor: number; indices: number[] } | null>(null);
+  const [showDemos, setShowDemos] = useState(true);
   const draft = usePaintDraft(paintTool === "eraser" ? null : paintColor, brushSize, {
-    paintMode, previewEligibility: view === "globe" && selected !== null
+    paintMode, previewEligibility: (showDemos && !sharedPixels) || (view === "globe" && selected !== null)
   });
   const { database, input, undo, redo } = draft;
 
@@ -134,7 +135,9 @@ export default function GlobeWorkspace({ sharedPixels, origin }: { sharedPixels?
   const draftNote = database.drawing?.state === "securing" ? "Open checkout to check the simulated payment status." : database.drawing?.state === "held" ?
     (database.mock ? "Mock checkout is open. Cancel it in the review to edit your draft." : "Release your previous reservation in the review to edit your draft.") :
     database.drawing?.state === "confirmed" && !draft.painted.size ? "Drawing confirmed. Your colors are locked." : database.problem || draft.eligibilityNote;
-  const paintNote = database.mock ? (draftNote ? "Mock mode · " + draftNote : "Mock mode") : draftNote;
+  const previewNote = database.status === "ready" ?
+    `Others see a pale preview for ${DRAFT_ACTIVITY_MINUTES} minutes after each save. Pixels stay available.` : undefined;
+  const paintNote = [database.mock && "Mock mode", draftNote, previewNote].filter(Boolean).join(" · ");
   const paintToggle = useRef<HTMLButtonElement>(null);
   const workspace = useRef<HTMLElement>(null);
   const panel = useRef<HTMLDivElement>(null);
@@ -162,23 +165,28 @@ export default function GlobeWorkspace({ sharedPixels, origin }: { sharedPixels?
     return { indices, outline: outlinePixels(indices), frame: framePixelArea(indices) };
   }, [searchedPlace]);
   const focusArea = searchArea ?? purchase;
-  const showExampleAds = !paintMode && !purchase && (database.ownershipLoaded || database.status === "offline");
-  const selectedIsExample = showExampleAds && selectedIndex !== undefined &&
-    exampleAdPixels.has(selectedIndex) && !draft.visiblePaint.has(selectedIndex);
-  const { visiblePaint, photoPreviewCells } = useMemo(() => {
+  const canShowDemos = !paintMode && !purchase && (database.ownershipLoaded || database.status === "offline");
+  const demos = useDemoArt(draft.eligible, canShowDemos && showDemos, Boolean(selected || showWelcome));
+  const demoControl = canShowDemos && draft.eligible && (
+    <button type="button" className="demo-toggle" aria-pressed={showDemos}
+      title={showDemos ? "Hide simulated artwork" : "Show simulated artwork"}
+      onClick={() => setShowDemos((visible) => !visible)}>
+      <span aria-hidden="true" />Demo artists
+    </button>
+  );
+  const selectedIsDraft = selectedIndex !== undefined && database.previews.has(selectedIndex) &&
+    !draft.visiblePaint.has(selectedIndex) && !purchase;
+  const visiblePaint = useMemo(() => {
     const visible = new Map(draft.visiblePaint);
-    const photoPreviewCells = showExampleAds ? new Set<number>() : undefined;
     for (const [index, color] of atlanticWordmark) if (!visible.has(index)) visible.set(index, color);
-    if (photoPreviewCells) {
-      for (const [index, color] of exampleAdPixels) {
-        if (visible.has(index)) continue;
-        visible.set(index, color);
-        if (photoAdPixelIndices.has(index)) photoPreviewCells.add(index);
-      }
+    if (!purchase) {
+      for (const [index, color] of database.previews) if (!visible.has(index)) visible.set(index, color);
     }
     for (const [index, color] of sharedPixels ?? []) visible.set(index, color);
-    return { visiblePaint: visible, photoPreviewCells };
-  }, [draft.visiblePaint, sharedPixels, showExampleAds]);
+    return visible;
+  }, [database.previews, draft.visiblePaint, purchase, sharedPixels]);
+  const selectedDemo = selectedIndex !== undefined && !visiblePaint.has(selectedIndex) ?
+    demos.find((tile) => tile.pixels.has(selectedIndex)) : undefined;
   const editingHere = contentEdit && contentEdit.anchor === selectedIndex && ownedSelection?.canEdit ? contentEdit : null;
   const highlights = useMemo(() => {
     const search = searchArea?.outline;
@@ -189,7 +197,7 @@ export default function GlobeWorkspace({ sharedPixels, origin }: { sharedPixels?
     const chosen = new Set(editingHere.indices);
     return { matching: editingHere.indices, other: [...ownedIndices].filter((index) => !chosen.has(index)), search };
   }, [editingHere, ownedIndices, ownedSelection, purchase, searchArea]);
-  const showPaintPrompt = view === "globe" && !paintMode && !reviewing && !editBlocked && !selectedIsExample &&
+  const showPaintPrompt = view === "globe" && !paintMode && !reviewing && !editBlocked && !selectedDemo &&
     selectedId !== dismissedPaintPrompt && selectedIndex !== undefined && draft.eligible?.[selectedIndex] === 1 &&
     (database.ownershipLoaded || database.status === "offline") && !database.locked.has(selectedIndex);
   const select = useCallback((cell: PixelCell) => {
@@ -464,11 +472,13 @@ export default function GlobeWorkspace({ sharedPixels, origin }: { sharedPixels?
 
       <section className="workspace" ref={workspace} tabIndex={-1} aria-label="Explore Earth" onPointerUpCapture={logPointerRelease}>
         {view === "globe" ? (
-          <PixelGlobe key={resetCount} onSelect={select} selected={selected} offset={offset} painted={visiblePaint} photoPreviewCells={photoPreviewCells}
+          <PixelGlobe key={resetCount} onSelect={select} selected={selected} offset={offset} painted={visiblePaint}
+            demos={demos} demoControl={demoControl}
             tour={showTour ? tour : undefined} pixelOverview={database.pixelOverview} highlights={highlights} paintInput={paintInput} focusArea={focusArea} origin={rotateGlobe ? ATLANTIC_CENTER : origin}
             rotating={rotateGlobe === true && !paintMode && !showWelcome} onPauseRotation={() => setRotateGlobe(false)}
             onToggleRotation={paintMode ? undefined : () => setRotateGlobe((current) => !current)} />
         ) : <EqualAreaMap onSelect={select} selected={selected} offset={offset} painted={visiblePaint}
+          demos={demos} demoControl={demoControl}
           tour={showTour ? tour : undefined} pixelOverview={database.pixelOverview} highlights={highlights} paintInput={paintInput} areaFrame={focusArea?.frame.map} />}
 
         <div className="workspace-sidebar" ref={panel}>
@@ -507,10 +517,14 @@ export default function GlobeWorkspace({ sharedPixels, origin }: { sharedPixels?
                 {selectedIsOwned && (
                   <div className="detail-row"><span>PAINT STATUS</span><strong>Owned</strong></div>
                 )}
-                {selectedIsExample && (
-                  <div className="example-ad-selection">
-                    <p>Sample logo · Pixels available to buy</p>
-                    <button type="button" disabled={editBlocked} onClick={enterPaintMode}>Switch to Paint Mode</button>
+                {selectedIsDraft && (
+                  <div className="detail-row"><span>PAINT STATUS</span><strong>Draft · Available</strong></div>
+                )}
+                {selectedDemo && (
+                  <div className="demo-selection">
+                    <p>{selectedDemo.art.site.format === "sign" ? "Demo ad" : "Demo art"} · {selectedDemo.art.name}{selectedDemo.progress < 1 ? " (in progress)" : ""}</p>
+                    <p>This artwork is temporary. Paint here to make this spot yours.</p>
+                    <button type="button" disabled={editBlocked} onClick={enterPaintMode}>Start painting</button>
                   </div>
                 )}
                 <div className="detail-row"><span>AREA</span><strong>{CELL_AREA_KM2.toFixed(1)} km²</strong></div>
@@ -635,7 +649,8 @@ export default function GlobeWorkspace({ sharedPixels, origin }: { sharedPixels?
           {purchase ? `Shared purchase · ${formatPixelCount(purchase.indices.length)}${
             view === "globe" && purchase.frame.globe.angle > MAX_FRAMED_GLOBE_ANGLE ? " · Use the equal-area map to see every pixel" : ""}` :
             view === "globe" ? "Drag to rotate · Scroll or pinch to zoom · Select a pixel" : "Drag to pan · Scroll to zoom · Select a pixel"}
-          {showExampleAds && <span className="example-ad-key">Dotted frames mark fictional logos on pixels available to buy.</span>}
+          {!purchase && database.previews.size > 0 && <span className="map-key">Pale colors are active drafts. You can still paint these pixels.</span>}
+          {demos.length > 0 && <span className="map-key">Demo artists are simulated. Select any demo ad or drawing to paint over it.</span>}
         </p>}
 
         {showPixelLoadStatus && <p className="pixel-load-status" role="status">

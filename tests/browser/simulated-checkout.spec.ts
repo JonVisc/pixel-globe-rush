@@ -4,13 +4,15 @@ import { PIXELS_PER_BAND } from "@/lib/pixel-feed";
 
 test.skip(!process.env.TEST_CHECKOUT_DATABASE_URL, "Run against a migrated disposable PostgreSQL database.");
 
-test("a simulated payment can resume after reload without publishing before capture is verified", async ({ page }) => {
+test("a simulated payment can resume after reload without publishing before capture is verified", async ({ page, request: visitor }) => {
   const index = 389 * COLUMNS + 1493;
   const session = await page.request.get("/api/drawing");
   const draft = await session.json();
   expect(draft.simulatedCheckout).toBe(true);
   const save = await page.request.put("/api/drawing", { data: { pixels: [[index, "#ff8b38"]], revision: draft.revision } });
   expect(save.ok()).toBe(true);
+  const previews = async () => (await (await visitor.get("/api/drawing/previews")).json()).pixels;
+  expect(await previews()).toEqual([[index, "#ffd1af"]]);
 
   await page.goto("/");
   const paint = page.getByRole("button", { name: "Paint", exact: true });
@@ -25,7 +27,10 @@ test("a simulated payment can resume after reload without publishing before capt
   await expect(review.getByRole("button", { name: "Check simulated payment" })).toBeVisible();
   const published = await page.request.get("/api/pixels");
   expect((await published.json()).pixels).toEqual([]);
-  expect(await (await page.request.get("/api/pixels/feed")).json()).toEqual({ bands: [] });
+  const before = await (await page.request.get("/api/pixels/feed")).json();
+  expect(before.bands).toEqual([]);
+  expect(before.inventory.purchased).toBe(0);
+  expect(await previews()).toEqual([[index, "#ffd1af"]]);
 
   await page.reload();
   await paint.click();
@@ -33,7 +38,10 @@ test("a simulated payment can resume after reload without publishing before capt
   await review.getByRole("button", { name: "Check simulated payment" }).click();
   await expect(page.getByRole("dialog", { name: "Pixel Purchase Confirmed!" })).toBeVisible();
   await expect.poll(async () => (await (await page.request.get("/api/pixels")).json()).pixels).toEqual([[index, "#ff8b38"]]);
-  const { bands } = await (await page.request.get("/api/pixels/feed")).json();
+  expect(await previews()).toEqual([]);
+  const { bands, inventory } = await (await page.request.get("/api/pixels/feed")).json();
+  expect(inventory.purchased).toBe(1);
+  expect(inventory.remaining).toBe(before.inventory.remaining - 1);
   expect(bands).toHaveLength(1);
   expect(bands[0].band).toBe(Math.floor(index / PIXELS_PER_BAND));
   const part = await page.request.get(`/api/pixels/feed?band=${bands[0].band}&v=${bands[0].version}`);

@@ -30,6 +30,10 @@ Run `pnpm exec playwright install chromium` once, then `pnpm run test:browser` f
 
 ## Explore
 
+**Demo artists** toggles fictional bordered ads, hand-drawn sketches, personal notes, clusters of small signs and vector illustrations on the globe and map. The original 60 sites start a piece every 20 seconds. Another 36 miniature scenes, patterns and doodles start one every 16 seconds. Across both groups, 78 are complete, 12 are paused and six are drawing. Selecting a pixel freezes the scene, and reduced motion shows a still frame. Choose **Start painting** on a demo piece to replace it with your own work. Demos disappear in Paint Mode and shared purchase views. They never create draft records, claims, payments, or inventory changes.
+
+The 25 vector designs in `lib/artwork/designs.ts` combine with eight palettes and five poses in `lib/artwork/catalog.ts`. Run `node --import tsx scripts/export-demo-art.ts /tmp/my-art-gallery` with a new folder name to export all 1,000 SVGs and a browsable `index.html`. Adjust timing and site placement in `lib/simulation/`.
+
 Press **Shift+T** to toggle the red camera route on the globe or equal-area map. Adjust the waypoints in `lib/globe-tour.ts` to change both the preview and the tour.
 
 - Both views fill the viewport. Selecting a pixel opens a details panel and centers the pixel in the open space. Close the panel with its close button or Escape.
@@ -42,6 +46,8 @@ Press **Shift+T** to toggle the red camera route on the globe or equal-area map.
 ## Paint pixels
 
 Choose **Paint** on either view, zoom in, then click or drag with the brush. A pixel is eligible when land touches it or any of its eight immediate neighbors, including diagonals. Use **Move** to reposition the view and **Eraser**, **Undo**, or **Redo** to edit the draft. The same draft appears on both views. It is saved to PostgreSQL when configured and backed up in the current browser.
+
+Saved drafts appear on other visitors’ maps and globes with a 60% white tint for 30 minutes after the last save. The preview refreshes every 15 seconds and on focus. It shows up to 25,000 recently saved pixel entries, with the newest draft winning overlaps. Purchases and your own work take priority. Drafts never reserve pixels or affect inventory. Shared purchase pages omit other visitors’ drafts.
 
 While painting or reviewing a saved draft, you’ll see a private notice if another buyer saved an overlapping draft in the last 30 minutes. You can keep painting and reviewing your selection.
 

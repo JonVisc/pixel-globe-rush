@@ -1,5 +1,5 @@
 import { randomUUID } from "node:crypto";
-import { CONFIRMED_PAGE_SIZE, DRAFT_ACTIVITY_MINUTES, HOLD_MINUTES } from "@/lib/drawing";
+import { CONFIRMED_PAGE_SIZE, DRAFT_ACTIVITY_MINUTES, HOLD_MINUTES, PREVIEW_PIXEL_LIMIT } from "@/lib/drawing";
 import type { DraftState, Drawing, PixelEntry } from "@/lib/drawing";
 import { activeHoldError, DrawingError, expectRevision } from "@/lib/drawing-errors";
 import { COLUMNS } from "@/lib/pixel-grid";
@@ -87,6 +87,17 @@ export function createMockDrawingStore(now = Date.now) {
       const [featured] = [...groups.values()].sort((a, b) =>
         Number(Boolean(b.content.statement)) - Number(Boolean(a.content.statement)) || b.count - a.count);
       return { pixels, content: featured?.content ?? null };
+    },
+    listDraftPreviews(owner: string) {
+      const since = now() - DRAFT_ACTIVITY_MINUTES * 60_000;
+      const recent = [...drafts].filter(([id, draft]) => id !== owner && draft.updatedAt >= since)
+        .sort(([a, first], [b, second]) => second.updatedAt - first.updatedAt || a.localeCompare(b));
+      const entries: PixelEntry[] = [];
+      for (const [, draft] of recent) {
+        entries.push(...draft.pixels.slice(0, PREVIEW_PIXEL_LIMIT - entries.length));
+        if (entries.length === PREVIEW_PIXEL_LIMIT) break;
+      }
+      return entries.filter(([index]) => !owned.has(index));
     },
     hasDraftOverlap(owner: string) {
       const draft = drafts.get(owner);

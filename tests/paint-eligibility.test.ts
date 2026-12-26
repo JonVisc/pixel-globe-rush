@@ -5,7 +5,7 @@ import { createPaintEligibility } from "@/lib/paint-eligibility";
 import { coordinateToCell, COLUMNS, ROWS } from "@/lib/pixel-grid";
 import { loadServerPaintEligibility } from "@/lib/server-paint-eligibility";
 import { atlanticWordmark } from "@/lib/atlantic-wordmark";
-import { drawExampleAd, exampleAdLocations, exampleAdPixels, EXAMPLE_AD_OUTLINE, photoAdPixelIndices } from "@/lib/example-ads";
+import { placeArtwork } from "@/lib/simulation/locations";
 
 function point(column: number, row: number): [number, number] {
   return [column / COLUMNS * 360 - 180, Math.asin(1 - 2 * row / ROWS) * 180 / Math.PI];
@@ -69,22 +69,21 @@ test("the Atlantic wordmark occupies only water outside the purchasable grid", a
   for (const index of atlanticWordmark.keys()) assert.equal(eligible[index], 0, `Wordmark pixel ${index}`);
 });
 
-test("every example-ad cell can be purchased under the normal eligibility rules", async () => {
+test("all demo canvases fit on purchasable cells without overlapping", async () => {
   const eligible = await loadServerPaintEligibility();
-  assert.equal(exampleAdLocations.length, 7);
-  let total = 0;
-  for (const location of exampleAdLocations) {
-    const ad = drawExampleAd(location);
-    assert.ok(ad.size > 0, location.continent);
-    const colors = new Set(ad.values());
-    if ("photo" in location) {
-      assert.ok(colors.size > 1000, location.continent);
-      assert.ok([...ad.keys()].every((index) => photoAdPixelIndices.has(index)), location.continent);
-    } else {
-      assert.deepEqual(colors, new Set([EXAMPLE_AD_OUTLINE, location.nameColor, ...Object.values(location.colors)]));
+  const sites = placeArtwork(eligible);
+  assert.equal(sites.length, 96);
+  assert.deepEqual(new Set(sites.map(({ format }) => format)), new Set(["sign", "patch", "note", "sketch", "illustration", "miniature"]));
+  assert.ok(sites.filter(({ format }) => format === "illustration").length < sites.length / 3);
+  const occupied = new Uint8Array(eligible.length);
+  for (const { left, top, width, height } of sites) {
+    for (let y = top; y < top + height; y++) {
+      for (let x = left; x < left + width; x++) {
+        const index = y * COLUMNS + x;
+        assert.equal(eligible[index], 1);
+        assert.equal(occupied[index], 0);
+        occupied[index] = 1;
+      }
     }
-    assert.ok([...ad.keys()].every((index) => eligible[index] === 1), location.continent);
-    total += ad.size;
   }
-  assert.equal(exampleAdPixels.size, total);
 });

@@ -8,7 +8,7 @@ import { COLUMNS, ROWS } from "@/lib/pixel-grid";
 import { parseDrawingPixels } from "@/lib/drawing";
 import type { PixelEntry } from "@/lib/drawing";
 import { hasCode } from "@/tests/drawing-error";
-import { confirmDrawing, getDraft, getSharedPurchase, hasDraftOverlap, holdDrawing, listConfirmedPixels, releaseDrawing, saveDraft } from "@/lib/drawing-store";
+import { confirmDrawing, getDraft, getSharedPurchase, hasDraftOverlap, holdDrawing, listConfirmedPixels, listDraftPreviews, releaseDrawing, saveDraft } from "@/lib/drawing-store";
 import { DRAFT_ACTIVITY_MINUTES } from "@/lib/drawing";
 import { findSignedInOwner, linkDrawingOwner } from "@/lib/drawing-owner";
 import { editOwnedPixelContent, getOwnedPixelSelection } from "@/lib/pixel-content-store";
@@ -390,6 +390,7 @@ test("PostgreSQL checks only other recent drafts for available pixels in the aut
 }, async (t) => {
   const pool = await isolatedDatabase(t);
   await migrateOwners(pool);
+  await pool.query(await readFile(new URL("../db/migrations/007-active-drafts.sql", import.meta.url), "utf8"));
   const subject = "clerk:overlap-buyer";
   const buyer = await linkDrawingOwner(pool, subject, undefined);
   const other = randomUUID();
@@ -398,12 +399,15 @@ test("PostgreSQL checks only other recent drafts for available pixels in the aut
   await saveDraft(pool, other, [[3011, teal]], 0);
   assert.equal(await hasDraftOverlap(pool, buyer.id, subject), true);
   assert.equal(await hasDraftOverlap(pool, other), true);
+  assert.deepEqual(await listDraftPreviews(pool, buyer.id), [[3011, teal]]);
+  assert.deepEqual(await listDraftPreviews(pool, other), selection(3010, 3011));
   assert.equal(await hasDraftOverlap(pool, buyer.id), false);
   assert.equal(await hasDraftOverlap(pool, buyer.id, "clerk:wrong-account"), false);
 
   await pool.query("UPDATE pixel_drafts SET updated_at = statement_timestamp() - make_interval(mins => $2) WHERE owner_id = $1",
     [other, DRAFT_ACTIVITY_MINUTES + 1]);
   assert.equal(await hasDraftOverlap(pool, buyer.id, subject), false);
+  assert.deepEqual(await listDraftPreviews(pool, buyer.id), []);
   await saveDraft(pool, other, [[3011, teal]], 1);
   assert.equal(await hasDraftOverlap(pool, buyer.id, subject), true);
 
@@ -411,6 +415,7 @@ test("PostgreSQL checks only other recent drafts for available pixels in the aut
   assert(held.drawing);
   await confirmDrawing(pool, held.drawing.id, "overlap-paid-pixel", 100);
   await saveDraft(pool, other, [[3011, teal]], 4);
+  assert.deepEqual(await listDraftPreviews(pool, randomUUID()), selection(3010));
   assert.equal(await hasDraftOverlap(pool, buyer.id, subject), false);
   assert.deepEqual((await getDraft(pool, buyer.id, subject)).pixels, selection(3010, 3011));
 });

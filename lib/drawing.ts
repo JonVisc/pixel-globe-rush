@@ -3,6 +3,7 @@ import { isPixelColor } from "@/lib/pixel-paint";
 
 export const MAX_DRAWING_PIXELS = 10_000;
 export const HOLD_MINUTES = 15;
+export const PREVIEW_PIXEL_LIMIT = 25_000;
 export const DRAFT_ACTIVITY_MINUTES = 30;
 export const CONFIRMED_PAGE_SIZE = 5000;
 

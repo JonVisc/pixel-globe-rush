@@ -4,6 +4,7 @@ import { CanvasTexture, DataTexture, LinearFilter, MeshPhongMaterial, RGFormat, 
 import { drawLand } from "@/lib/land";
 import type { loadLand } from "@/lib/land";
 import { pixelRgb, WATER_TINT } from "@/lib/pixel-paint";
+import type { DemoTile } from "@/lib/simulation/use-demo-art";
 import type { PaintedPixels } from "@/lib/pixel-paint";
 import { CELL_COUNT, COLUMNS, ROWS, wrapUnit } from "@/lib/pixel-grid";
 import { CONTENT_GROUP_COLOR, OWNER_GROUP_COLOR, SEARCH_AREA_COLOR } from "@/lib/pixel-content";
@@ -19,7 +20,7 @@ const OTHER_OWNER_FLAG = 16;
 const MATCHING_CONTENT_FLAG = 32;
 const PAINT_TEXTURE_HEIGHT = Math.ceil(CELL_COUNT / PAINT_TEXTURE_WIDTH);
 const MAX_PAINT_UPDATE_RANGES = 4096;
-const PHOTO_PREVIEW_ALPHA = 192;
+const DEMO_ALPHA = 192;
 
 function coastlineTexture(width: number, height: number) {
   const context = createCanvasContext(width, height);
@@ -69,7 +70,7 @@ export function createGlobeSurface(land: Land) {
   const hasGroups = { value: false };
   const hasPurchaseOutline = { value: false };
   let lastPaint: PaintedPixels = new Map();
-  let lastPhotoPreviewCells: ReadonlySet<number> | undefined;
+  let lastDemos: DemoTile[] = [];
   const selectedCell = { value: { x: -1, y: -1 } };
   const selectedDirection = { value: { x: 0, y: 0, z: 0 } };
   const coastBounds = { value: { x: 0, y: 0, z: 1, w: 1 } };
@@ -142,7 +143,7 @@ export function createGlobeSurface(land: Land) {
         ivec2 index = ivec2(floor(cell));
         int pixelIndex = index.y * ${COLUMNS} + index.x;
         ivec2 texel = ivec2(pixelIndex % ${PAINT_TEXTURE_WIDTH}, pixelIndex / ${PAINT_TEXTURE_WIDTH});
-        bool photoPreview = false;
+        bool demoArt = false;
         if (hasPaint || hasPaintOverview) {
           vec4 paintColor = hasPaint ? texelFetch(paintMap, texel, 0) : vec4(0.0);
           if (hasPaintOverview && paintColor.a == 0.0) {
@@ -152,7 +153,7 @@ export function createGlobeSurface(land: Land) {
             // The coast textures encode water at #09 and land at #28 in the red channel.
             // The sampler returns linear light, including its antialiased coastline.
             // Reserve a lower alpha byte for the Atlantic logo's untinted orange accents.
-            photoPreview = abs(paintColor.a * 255.0 - ${PHOTO_PREVIEW_ALPHA}.0) < 0.5;
+            demoArt = abs(paintColor.a * 255.0 - ${DEMO_ALPHA}.0) < 0.5;
             float landCoverage = paintColor.a < 0.6 ? 1.0 : smoothstep(0.00273, 0.02122, diffuseColor.r);
             vec3 underwater = mix(paintColor.rgb, vec3(${WATER_TINT.join(".0, ")}.0) / 255.0, 0.5);
             outgoingLight = sRGBTransferEOTF(vec4(mix(underwater, paintColor.rgb, landCoverage), 1.0)).rgb;
@@ -168,7 +169,7 @@ export function createGlobeSurface(land: Land) {
 
         float grid = max(gridLines(cell, pixel, 64.0) * 0.22, gridLines(cell, pixel, 8.0) * 0.28);
         grid = max(grid, gridLines(cell, pixel, 1.0) * 0.48);
-        if (photoPreview) grid *= 1.0 - smoothstep(0.12, 0.55, max(pixel.x, pixel.y));
+        if (demoArt) grid *= 1.0 - smoothstep(0.12, 0.55, max(pixel.x, pixel.y));
         outgoingLight = mix(outgoingLight, vec3(0.36, 0.67, 0.79), grid);
 
         float angularPixel = max(length(dFdx(direction)), length(dFdy(direction)));
@@ -209,8 +210,8 @@ export function createGlobeSurface(land: Land) {
         overviewPaintMap.needsUpdate = true;
       }
     },
-    paint(pixels: PaintedPixels, photoPreviewCells?: ReadonlySet<number>) {
-      if (lastPaint === pixels && lastPhotoPreviewCells === photoPreviewCells) return;
+    paint(pixels: PaintedPixels, demos: DemoTile[]) {
+      if (lastPaint === pixels && lastDemos === demos) return;
       let changes = 0;
       function markDirty(offset: number) {
         changes++;
@@ -221,28 +222,42 @@ export function createGlobeSurface(land: Land) {
           paintMap.clearUpdateRanges();
         }
       }
-      for (const [index, color] of pixels) {
+      function write(index: number, color?: string, alpha = 0) {
         const offset = index * 4;
-        const alpha = photoPreviewCells?.has(index) ? PHOTO_PREVIEW_ALPHA : isAtlanticAccent(index, color) ? 128 : 255;
-        if (lastPaint.get(index) === color && paintBytes[offset + 3] === alpha) continue;
-        const rgb = Number.parseInt(color.slice(1), 16);
+        const rgb = color ? Number.parseInt(color.slice(1), 16) : 0;
+        if (paintBytes[offset] === rgb >> 16 && paintBytes[offset + 1] === (rgb >> 8 & 255) &&
+          paintBytes[offset + 2] === (rgb & 255) && paintBytes[offset + 3] === alpha) return;
         paintBytes[offset] = rgb >> 16;
         paintBytes[offset + 1] = rgb >> 8;
         paintBytes[offset + 2] = rgb;
         paintBytes[offset + 3] = alpha;
         markDirty(offset);
       }
-      for (const index of lastPaint.keys()) {
-        if (pixels.has(index)) continue;
-        const offset = index * 4;
-        paintBytes.fill(0, offset, offset + 4);
-        markDirty(offset);
+      if (pixels !== lastPaint) {
+        for (const [index, color] of pixels) {
+          if (lastPaint.get(index) !== color) write(index, color, isAtlanticAccent(index, color) ? 128 : 255);
+        }
+        for (const index of lastPaint.keys()) if (!pixels.has(index)) write(index);
+      }
+      // A simulation tick only touches changed tiles, even on a million-pixel globe.
+      for (let i = 0; i < Math.max(demos.length, lastDemos.length); i++) {
+        const previous = lastDemos[i];
+        const next = demos[i];
+        if (previous === next && pixels === lastPaint) continue;
+        if (previous && previous !== next) {
+          for (const index of previous.pixels.keys()) {
+            if (!next?.pixels.has(index) && !pixels.has(index)) write(index);
+          }
+        }
+        if (next) {
+          for (const [index, color] of next.pixels) if (!pixels.has(index)) write(index, color, DEMO_ALPHA);
+        }
       }
       // Large snapshots cost less as one texture upload than thousands of range uploads.
       if (changes) paintMap.needsUpdate = true;
       lastPaint = pixels;
-      lastPhotoPreviewCells = photoPreviewCells;
-      hasPaint.value = pixels.size > 0;
+      lastDemos = demos;
+      hasPaint.value = pixels.size > 0 || demos.length > 0;
     },
     highlight(groups?: PixelHighlights) {
       hasPurchaseOutline.value = Boolean(groups?.purchaseOutline);

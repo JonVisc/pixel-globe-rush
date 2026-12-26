@@ -9,6 +9,8 @@ import { idleGlobeOrbit } from "@/lib/globe-tour";
 import { useCameraTransition } from "@/lib/camera-transition";
 import { createGlobeSurface } from "@/lib/globe-grid";
 import { cellFromPixelIndex, coordinateToCell, wrapUnit } from "@/lib/pixel-grid";
+import type { ReactNode } from "react";
+import type { DemoTile } from "@/lib/simulation/use-demo-art";
 import type { PixelCell } from "@/lib/pixel-grid";
 import { isPixelDrag, pointerTravel } from "@/lib/pixel-gesture";
 import { logPixelInteraction } from "@/lib/pixel-logging";
@@ -25,7 +27,8 @@ type Props = {
   selected: PixelCell | null;
   offset: [number, number];
   painted: PaintedPixels;
-  photoPreviewCells?: ReadonlySet<number>;
+  demos: DemoTile[];
+  demoControl: ReactNode;
   pixelOverview?: Uint8Array;
   highlights?: PixelHighlights;
   paintInput?: PaintInput;
@@ -38,7 +41,7 @@ type Props = {
 };
 const HOME_VIEW = { lat: 18, lng: -25 };
 
-export default function PixelGlobe({ onSelect, selected, offset, painted, photoPreviewCells, pixelOverview, highlights, paintInput, focusArea,
+export default function PixelGlobe({ onSelect, selected, offset, painted, demos, demoControl, pixelOverview, highlights, paintInput, focusArea,
   tour, origin = HOME_VIEW, rotating, onPauseRotation, onToggleRotation }: Props) {
   const globeRef = useRef<GlobeMethods | undefined>(undefined);
   const container = useRef<HTMLDivElement>(null);
@@ -213,8 +216,8 @@ export default function PixelGlobe({ onSelect, selected, offset, painted, photoP
   }, [ready, updateView]);
 
   useLayoutEffect(() => {
-    surface?.paint(painted, photoPreviewCells);
-  }, [painted, photoPreviewCells, surface]);
+    surface?.paint(painted, demos);
+  }, [painted, demos, surface]);
 
   useLayoutEffect(() => {
     surface?.paintOverview(pixelOverview);
@@ -379,6 +382,7 @@ export default function PixelGlobe({ onSelect, selected, offset, painted, photoP
         />
       )}
       {ready && onToggleRotation && <div className="map-tools">
+        {demoControl}
         <button type="button" onClick={onToggleRotation}>{rotating ? "Pause rotation" : "Resume rotation"}</button>
       </div>}
     </div>

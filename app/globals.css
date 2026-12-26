@@ -94,13 +94,21 @@ button.about-link:hover { text-decoration: underline; }
 .map-canvas:focus-visible { outline: 1px solid #81ccfa99; outline-offset: -2px; }
 .map-tools { position: absolute; top: var(--view-inset); left: var(--view-inset); display: flex; align-items: center; gap: 5px; }
 .map-tools button { background: #102034; border-color: var(--line); }
+.map-tools .demo-toggle { display: inline-flex; align-items: center; gap: 6px; }
+.demo-toggle span { width: 8px; height: 8px; border: 1px solid currentColor; border-radius: 2px; }
+.map-tools .demo-toggle[aria-pressed="true"] { color: #fee2a6; border-color: #705c43; background: #26232a; }
+.demo-toggle[aria-pressed="true"] span { background: #ffbf6a; border-color: #ffbf6a; transform: rotate(12deg); }
+@media (max-width: 380px) {
+  .map-tools { flex-wrap: wrap; max-width: calc(100% - 2 * var(--view-inset)); }
+  .map-tools button { padding-inline: 7px; }
+}
 .map-tools button:disabled { cursor: default; opacity: .45; }
 .map-error, .globe-loading { color: var(--muted); font: 12px var(--mono); text-align: center; }
 .map-error { position: absolute; inset: auto 20px 48px; pointer-events: none; }
 .workspace > .globe-loading { position: absolute; inset: 50% 0 auto; }
 .globe-hint, .panel-topline, .stat-label, .detail-row > span { font: 10px var(--mono); letter-spacing: .08em; }
 .globe-hint { position: absolute; inset: auto var(--view-inset) var(--view-inset); width: fit-content; margin: 0 auto; padding: 8px 12px; pointer-events: none; color: var(--muted); text-align: center; background: #091321e8; border: 1px solid var(--line); border-radius: 6px; }
-.example-ad-key { display: block; margin-top: 4px; color: var(--text); letter-spacing: normal; }
+.map-key { display: block; margin-top: 4px; color: var(--text); letter-spacing: normal; }
 .pixel-load-status { position: absolute; z-index: 2; right: var(--view-inset); bottom: calc(var(--bottom-inset, var(--view-inset)) + 40px); display: flex; align-items: center; gap: 8px; max-width: calc(100% - 2 * var(--view-inset)); margin: 0; padding: 8px 12px; pointer-events: none; color: var(--text); font-size: 12px; background: #091321f5; border: 1px solid var(--line); border-radius: 6px; }
 .pixel-inventory { position: absolute; z-index: 2; left: max(var(--view-inset), env(safe-area-inset-left)); bottom: var(--bottom-inset, var(--view-inset)); display: flex; flex-wrap: wrap; gap: 4px 8px; margin: 0; padding: 6px 8px; pointer-events: none; color: var(--muted); font-size: 11px; background: #091321f5; border: 1px solid var(--line); border-radius: 6px; }
 .pixel-inventory strong { color: var(--text); font-variant-numeric: tabular-nums; }
@@ -258,9 +266,9 @@ button.ui-button[data-tone="red"]:hover:enabled {
   border: 1px solid #e39b56; border-radius: 6px; background: #ffc080; color: #28170b; font-weight: 800; cursor: pointer;
 }
 .welcome-dialog > button:hover { background: #ffd09f; }
-.example-ad-selection { margin: 10px 0; padding: 8px; border-inline-start: 2px solid #cca477; background: #192638; }
-.example-ad-selection p { margin: 0 0 6px; font-size: 12px; color: #f0cc9f; }
-.example-ad-selection button { min-height: 44px; padding: 6px 10px; border: 1px solid var(--line); border-radius: 6px; background: #142437; font-size: 12px; cursor: pointer; }
+.demo-selection { margin: 10px 0; padding: 8px; border-inline-start: 2px solid #cca477; background: #192638; }
+.demo-selection p { margin: 0 0 6px; font-size: 12px; color: #f0cc9f; }
+.demo-selection button { min-height: 44px; padding: 6px 10px; border: 1px solid var(--line); border-radius: 6px; background: #142437; font-size: 12px; cursor: pointer; }
 
 .paint-prompt {
   position: fixed; inset: auto 0 var(--bottom-inset, var(--view-inset)); z-index: 3;
@@ -340,4 +348,9 @@ button.ui-button[data-tone="red"]:hover:enabled {
 
 @media (max-width: 390px) {
   .topbar-tools { width: 100%; justify-content: space-between; }
+}
+
+@media (max-width: 760px) {
+  .globe-hint { bottom: calc(var(--bottom-inset, var(--view-inset)) + 38px + var(--inventory-clearance)); }
+  .workspace:has(.info-panel) .map-tools { bottom: calc(var(--bottom-inset, var(--view-inset)) + 38px + var(--inventory-clearance)); }
 }

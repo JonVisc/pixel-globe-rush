@@ -8,6 +8,8 @@ import { useCameraTransition } from "@/lib/camera-transition";
 import { createLandMask, drawLand, loadLand } from "@/lib/land";
 import { cellFromIndex, COLUMNS, pixelIndex, project, projectedToCell, ROWS, WORLD_WIDTH_KM, WORLD_HEIGHT_KM, wrapUnit } from "@/lib/pixel-grid";
 import type { GlobeOrigin } from "@/lib/globe-origin";
+import type { ReactNode } from "react";
+import type { DemoTile } from "@/lib/simulation/use-demo-art";
 import type { PixelCell } from "@/lib/pixel-grid";
 import { isPixelDrag, pointerTravel } from "@/lib/pixel-gesture";
 import { logPixelInteraction } from "@/lib/pixel-logging";
@@ -26,6 +28,8 @@ type Props = {
   onSelect: (cell: PixelCell) => void;
   offset: [number, number];
   painted: PaintedPixels;
+  demos: DemoTile[];
+  demoControl: ReactNode;
   pixelOverview?: Uint8Array;
   highlights?: PixelHighlights;
   paintInput?: PaintInput;
@@ -51,7 +55,7 @@ function pixelCanvas(width: number, height: number) {
   return { canvas: context.canvas, context, image: context.createImageData(width, height) };
 }
 
-export default function EqualAreaMap({ tour, selected, onSelect, offset, painted, pixelOverview, highlights, paintInput, areaFrame }: Props) {
+export default function EqualAreaMap({ tour, selected, onSelect, offset, painted, demos, demoControl, pixelOverview, highlights, paintInput, areaFrame }: Props) {
   const canvas = useRef<HTMLCanvasElement>(null);
   const track = useMemo(() => tour?.map(({ lat, lng }) => project(lat, lng)), [tour]);
   const redraw = useRef<(() => void) | null>(null);
@@ -154,6 +158,21 @@ export default function EqualAreaMap({ tour, selected, onSelect, offset, painted
         drawLand(context, land, worldWidth, worldHeight, (lat) => project(lat, 0).y);
         context.restore();
       }
+    }
+
+    // Render simulations underneath real paint without rebuilding the ownership canvases.
+    if (demos.length) {
+      context.save();
+      context.imageSmoothingEnabled = false;
+      for (let tile = firstTile; tile <= lastTile; tile++) {
+        for (const { art, canvas } of demos) {
+          const site = art.site;
+          const x = left + (tile + site.left / COLUMNS) * worldWidth;
+          const y = top + site.top / ROWS * worldHeight;
+          context.drawImage(canvas, x, y, site.width / COLUMNS * worldWidth, site.height / ROWS * worldHeight);
+        }
+      }
+      context.restore();
     }
 
     if (overviewCanvas) {
@@ -318,7 +337,7 @@ export default function EqualAreaMap({ tour, selected, onSelect, offset, painted
       }
     }
     context.restore();
-  }, [land, landMask, offset, painted, highlights, selected, track, view, overviewCanvas, paintCanvases]);
+  }, [demos, land, landMask, offset, painted, highlights, selected, track, view, overviewCanvas, paintCanvases]);
 
   useLayoutEffect(() => {
     redraw.current = draw;
@@ -517,6 +536,7 @@ export default function EqualAreaMap({ tour, selected, onSelect, offset, painted
         onKeyDown={navigate} />
       {landError && <p role="status" className="map-error">Coastlines unavailable. Pixel selection is still available.</p>}
       <div className="map-tools" aria-label="Map controls">
+        {demoControl}
         <button type="button" onClick={() => zoomBy(0.5)} disabled={view.zoom === 1} aria-label="Zoom out">−</button>
         <button type="button" onClick={() => zoomBy(2)} disabled={view.zoom === MAX_ZOOM} aria-label="Zoom in">+</button>
         <button type="button" onClick={() => { stopCamera(); setView(WORLD_VIEW); }} disabled={atWorldView}>World view</button>
