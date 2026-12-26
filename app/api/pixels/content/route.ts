@@ -1,8 +1,9 @@
 import type { NextRequest } from "next/server";
 import { mockDrawingBackend } from "@/lib/drawing-backend";
-import { databaseDisabled, drawingBody, drawingFailure, drawingReply, guestCookie } from "@/lib/drawing-http";
+import { databaseDisabled, drawingBody, drawingFailure, drawingReply, guestCookie, isJsonRequest } from "@/lib/drawing-http";
 import { signedInSubject } from "@/lib/drawing-session";
-import { isPixelIndex, parseContentEdit } from "@/lib/pixel-content";
+import { isPixelIndex } from "@/lib/pixel-grid";
+import { parseContentEdit } from "@/lib/pixel-content";
 import { editOwnedPixelContent, getOwnedPixelSelection } from "@/lib/pixel-content-store";
 import { databasePool } from "@/lib/postgres";
 
@@ -24,7 +25,7 @@ export async function GET(request: NextRequest) {
 }
 
 export async function PUT(request: NextRequest) {
-  if (request.headers.get("content-type")?.split(";")[0]?.trim() !== "application/json") {
+  if (!isJsonRequest(request)) {
     return drawingReply({ error: "Expected a JSON pixel content request." }, undefined, 415);
   }
   try {

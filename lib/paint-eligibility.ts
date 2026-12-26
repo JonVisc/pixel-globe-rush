@@ -1,18 +1,9 @@
 import { polygons } from "@/lib/land";
 import type { Land } from "@/lib/land";
-import { COLUMNS, project, ROWS } from "@/lib/pixel-grid";
+import { CELL_COUNT, columnAtLongitude, COLUMNS, latitudeAtRow, project, ROWS } from "@/lib/pixel-grid";
 
 // Allow for rounding when a geographic coordinate falls exactly on a grid boundary.
 const CELL_EPSILON = 1e-9;
-
-function latitudeAtRow(row: number) {
-  return Math.asin(1 - 2 * row / ROWS) * 180 / Math.PI;
-}
-
-function columnAtLongitude(longitude: number) {
-  // Keep +180 at the right edge. The source geometry is cut at the antimeridian.
-  return (longitude + 180) / 360 * COLUMNS;
-}
 
 function markBoundary(cells: Uint8Array, row: number, minColumn: number, maxColumn: number) {
   const first = Math.floor(minColumn - CELL_EPSILON);
@@ -24,7 +15,7 @@ function markBoundary(cells: Uint8Array, row: number, minColumn: number, maxColu
 }
 
 export function createLandCoverage(land: Land) {
-  const landCells = new Uint8Array(COLUMNS * ROWS);
+  const landCells = new Uint8Array(CELL_COUNT);
   const rowEdges = Array.from({ length: ROWS + 1 }, (_, row) => latitudeAtRow(row));
   const rowCenters = Array.from({ length: ROWS }, (_, row) => latitudeAtRow(row + 0.5));
 

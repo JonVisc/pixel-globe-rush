@@ -55,3 +55,18 @@ test("leaving the globe releases each renderer's WebGL context", async ({ page }
     if (visit < 2) await page.getByRole("button", { name: "Globe", exact: true }).click();
   }
 });
+
+test("Shift+T previews the camera route across views", async ({ page }) => {
+  await page.goto("/");
+  const globe = page.locator(".globe-wrap canvas");
+  await expect(globe).toBeVisible();
+  const before = await globe.screenshot();
+  await page.keyboard.press("Shift+t");
+  await expect.poll(async () => before.equals(await globe.screenshot())).toBe(false);
+  await page.getByRole("button", { name: "Equal-area map" }).click();
+  const map = page.locator(".map-canvas");
+  await expect(map).toBeVisible();
+  const preview = await map.screenshot();
+  await page.keyboard.press("Shift+t");
+  await expect.poll(async () => preview.equals(await map.screenshot())).toBe(false);
+});

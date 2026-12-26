@@ -1,5 +1,5 @@
 import type { Pool } from "pg";
-import { DrawingError } from "@/lib/drawing-store";
+import { DrawingError } from "@/lib/drawing-errors";
 import type { OwnedPixelSelection, PixelContent } from "@/lib/pixel-content";
 import { transaction } from "@/lib/postgres";
 import { purchaseShareCode } from "@/lib/purchase-share";

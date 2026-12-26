@@ -1,5 +1,6 @@
 import { localPlace } from "@/lib/local-places";
-import { CELL_AREA_KM2, cellFromIndex, COLUMNS } from "@/lib/pixel-grid";
+import { CELL_AREA_KM2, cellFromPixelIndex } from "@/lib/pixel-grid";
+import { formatPixelCount } from "@/lib/pixel-paint";
 import type { SharedPurchase } from "@/lib/purchase-share";
 
 function shorten(text: string, limit: number) {
@@ -13,12 +14,12 @@ export function purchasePreview({ pixels, content }: SharedPurchase) {
   const places = Array.from({ length: samples }, (_, sample) => {
     const position = count === 1 ? 0 : Math.round(sample * (count - 1) / (samples - 1));
     const [index] = pixels[position];
-    return localPlace(cellFromIndex(index % COLUMNS, Math.floor(index / COLUMNS)));
+    return localPlace(cellFromPixelIndex(index));
   });
   const countries = [...new Set(places.flatMap(({ country }) => country ? [country] : []))];
   const location = count === 1 && places[0].nearby ? `Near ${[places[0].nearby, places[0].country].filter(Boolean).join(", ")}` :
     count === 1 ? countries[0] : countries.length ? `Includes ${new Intl.ListFormat("en").format(countries.slice(0, 2))}` : undefined;
-  const pixelCount = `${count.toLocaleString("en-US")} ${count === 1 ? "pixel" : "pixels"}`;
+  const pixelCount = formatPixelCount(count);
   const area = `${Math.round(count * CELL_AREA_KM2).toLocaleString("en-US")} km²`;
   const statement = content?.statement.replace(/\s+/g, " ").trim();
   const website = content?.websiteUrl && URL.canParse(content.websiteUrl) ? new URL(content.websiteUrl).hostname : undefined;

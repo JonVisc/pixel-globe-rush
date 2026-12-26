@@ -1,6 +1,6 @@
 import type { NextRequest } from "next/server";
 import { cancelCheckout, checkoutAttemptId, startCheckout } from "@/lib/checkout-store";
-import { databaseDisabled, drawingBody, drawingFailure, drawingReply, validDrawingId } from "@/lib/drawing-http";
+import { databaseDisabled, drawingBody, drawingFailure, drawingReply, isJsonRequest, validDraftRevision, validDrawingId } from "@/lib/drawing-http";
 import { drawingSession, signedInSubject } from "@/lib/drawing-session";
 import { getDraft } from "@/lib/drawing-store";
 import { buyerAuthEnabled } from "@/lib/buyer-auth";
@@ -20,7 +20,7 @@ async function checkout(request: NextRequest, method: "POST" | "PATCH" | "DELETE
   const { stripe, livemode } = connection;
   const pool = databasePool();
   if (!pool) return databaseDisabled();
-  if (request.headers.get("content-type")?.split(";")[0]?.trim() !== "application/json") {
+  if (!isJsonRequest(request)) {
     return drawingReply({ error: "Expected a JSON checkout request." }, undefined, 415);
   }
   const protocol = process.env.VERCEL === "1" ? "https:" : request.nextUrl.protocol;
@@ -41,7 +41,7 @@ async function checkout(request: NextRequest, method: "POST" | "PATCH" | "DELETE
     let attempt: string;
     let url: string | null = null;
     if (method === "POST") {
-      if (typeof revision !== "number" || !Number.isInteger(revision) || revision < 0 || revision > 2147483647) {
+      if (!validDraftRevision(revision)) {
         return drawingReply({ error: "Invalid draft revision." }, undefined, 400);
       }
       const order = await startCheckout(pool, provider, buyer, id, revision);

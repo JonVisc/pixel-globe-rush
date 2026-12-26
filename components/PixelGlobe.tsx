@@ -4,11 +4,11 @@ import Globe from "react-globe.gl";
 import type { GlobeMethods, GlobeProps } from "react-globe.gl";
 import { useCallback, useEffect, useLayoutEffect, useRef, useState } from "react";
 import type { PointerEvent } from "react";
-import { BufferAttribute, BufferGeometry, Points, PointsMaterial } from "three";
+import { BufferAttribute, BufferGeometry, Line, LineBasicMaterial, Points, PointsMaterial, Vector3 } from "three";
 import { idleGlobeOrbit } from "@/lib/globe-tour";
 import { useCameraTransition } from "@/lib/camera-transition";
 import { createGlobeSurface } from "@/lib/globe-grid";
-import { cellFromIndex, coordinateToCell, COLUMNS, wrapUnit } from "@/lib/pixel-grid";
+import { cellFromPixelIndex, coordinateToCell, wrapUnit } from "@/lib/pixel-grid";
 import type { PixelCell } from "@/lib/pixel-grid";
 import { isPixelDrag, pointerTravel } from "@/lib/pixel-gesture";
 import { logPixelInteraction } from "@/lib/pixel-logging";
@@ -30,6 +30,7 @@ type Props = {
   highlights?: PixelHighlights;
   paintInput?: PaintInput;
   focusArea?: { indices: number[]; frame: PixelAreaFrame };
+  tour?: GlobeOrigin[];
   origin?: GlobeOrigin;
   rotating: boolean;
   onPauseRotation: () => void;
@@ -38,7 +39,7 @@ type Props = {
 const HOME_VIEW = { lat: 18, lng: -25 };
 
 export default function PixelGlobe({ onSelect, selected, offset, painted, photoPreviewCells, pixelOverview, highlights, paintInput, focusArea,
-  origin = HOME_VIEW, rotating, onPauseRotation, onToggleRotation }: Props) {
+  tour, origin = HOME_VIEW, rotating, onPauseRotation, onToggleRotation }: Props) {
   const globeRef = useRef<GlobeMethods | undefined>(undefined);
   const container = useRef<HTMLDivElement>(null);
   const paintPointer = useRef<number | null>(null);
@@ -168,11 +169,29 @@ export default function PixelGlobe({ onSelect, selected, offset, painted, photoP
 
   useLayoutEffect(() => {
     const globe = globeRef.current;
+    if (!ready || !globe || !tour) return;
+    const geometry = new BufferGeometry().setFromPoints(tour.map(({ lat, lng }) => {
+      const { x, y, z } = globe.getCoords(lat, lng, 0.0003);
+      return new Vector3(x, y, z);
+    }));
+    const material = new LineBasicMaterial({ color: 0xff5555, transparent: true, opacity: 0.65, depthWrite: false });
+    const line = new Line(geometry, material);
+    const scene = globe.scene();
+    scene.add(line);
+    return () => {
+      scene.remove(line);
+      geometry.dispose();
+      material.dispose();
+    };
+  }, [ready, tour]);
+
+  useLayoutEffect(() => {
+    const globe = globeRef.current;
     if (!globe || !ready || !focusArea || !showAreaMarkers) return;
     // Keep subpixel selections visible from far away using one depth-tested point cloud.
     const positions = new Float32Array(focusArea.indices.length * 3);
     focusArea.indices.forEach((index, position) => {
-      const { lat, lon } = cellFromIndex(index % COLUMNS, Math.floor(index / COLUMNS));
+      const { lat, lon } = cellFromPixelIndex(index);
       const { x, y, z } = globe.getCoords(lat, lon, 0.0003);
       positions.set([x, y, z], position * 3);
     });

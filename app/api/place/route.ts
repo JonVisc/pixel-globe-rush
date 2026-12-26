@@ -1,7 +1,7 @@
 import { createHash } from "node:crypto";
 import { NextRequest, NextResponse } from "next/server";
 import { localPlace } from "@/lib/local-places";
-import { coordinateToCell, COLUMNS } from "@/lib/pixel-grid";
+import { coordinateToCell, pixelIndex } from "@/lib/pixel-grid";
 import type { PixelCell } from "@/lib/pixel-grid";
 import type { PlaceAddress, PlaceInfo } from "@/lib/place-info";
 import { cachedPlaceAddress } from "@/lib/place-cache";
@@ -51,7 +51,7 @@ async function reverseGeocode(cell: PixelCell) {
   }
 
   const pool = databasePool();
-  if (pool) return cachedPlaceAddress(pool, { index: cell.row * COLUMNS + cell.col, provider }, publicService, lookup);
+  if (pool) return cachedPlaceAddress(pool, { index: pixelIndex(cell), provider }, publicService, lookup);
   // The public endpoint needs a limiter shared by all app instances.
   if (publicService) return;
   const key = `${provider}:${cell.id}`;

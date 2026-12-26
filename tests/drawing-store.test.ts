@@ -7,7 +7,8 @@ import { Pool } from "pg";
 import { COLUMNS, ROWS } from "@/lib/pixel-grid";
 import { parseDrawingPixels } from "@/lib/drawing";
 import type { PixelEntry } from "@/lib/drawing";
-import { confirmDrawing, DrawingError, getDraft, getSharedPurchase, hasDraftOverlap, holdDrawing, listConfirmedPixels, releaseDrawing, saveDraft } from "@/lib/drawing-store";
+import { hasCode } from "@/tests/drawing-error";
+import { confirmDrawing, getDraft, getSharedPurchase, hasDraftOverlap, holdDrawing, listConfirmedPixels, releaseDrawing, saveDraft } from "@/lib/drawing-store";
 import { DRAFT_ACTIVITY_MINUTES } from "@/lib/drawing";
 import { findSignedInOwner, linkDrawingOwner } from "@/lib/drawing-owner";
 import { editOwnedPixelContent, getOwnedPixelSelection } from "@/lib/pixel-content-store";
@@ -29,10 +30,6 @@ const testDatabase = process.env.TEST_DATABASE_URL;
 const orange = "#ff8b38";
 const teal = "#45aabb";
 const selection = (...indices: number[]): PixelEntry[] => indices.map((index) => [index, orange]);
-
-function hasCode(code: string) {
-  return (error: unknown) => error instanceof DrawingError && error.code === code;
-}
 
 async function isolatedDatabase(t: TestContext) {
   const admin = new Pool({ connectionString: testDatabase });

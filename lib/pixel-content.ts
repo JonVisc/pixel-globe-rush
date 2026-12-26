@@ -1,4 +1,4 @@
-import { COLUMNS, ROWS } from "@/lib/pixel-grid";
+import { isPixelIndex } from "@/lib/pixel-grid";
 import { MAX_DRAWING_PIXELS } from "@/lib/drawing";
 import type { PixelOutline } from "@/lib/pixel-outline";
 
@@ -16,10 +16,6 @@ export type OwnedPixelSelection = PixelHighlights & {
   canEdit: boolean;
   shareCode?: string;
 };
-
-export function isPixelIndex(value: unknown): value is number {
-  return typeof value === "number" && Number.isInteger(value) && value >= 0 && value < COLUMNS * ROWS;
-}
 
 export function parseContentEdit(input: Record<string, unknown>) {
   const { indices, statement, websiteUrl } = input;

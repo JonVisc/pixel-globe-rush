@@ -1,9 +1,10 @@
+import { clampUnit } from "@/lib/math";
 import { useCallback, useEffect, useRef } from "react";
 
 const DURATION_MS = 420;
 
 export function cameraProgress(elapsedMs: number) {
-  const progress = Math.max(0, Math.min(1, elapsedMs / DURATION_MS));
+  const progress = clampUnit(elapsedMs / DURATION_MS);
   return progress < 0.5 ? 4 * progress ** 3 : 1 - (-2 * progress + 2) ** 3 / 2;
 }
 

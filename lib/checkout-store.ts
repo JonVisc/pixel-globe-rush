@@ -1,5 +1,6 @@
 import type { Pool, PoolClient } from "pg";
-import { authorizeWrite, DrawingError, lockDraft, writeDraft } from "@/lib/drawing-store";
+import { DrawingError } from "@/lib/drawing-errors";
+import { authorizeWrite, lockDraft, writeDraft } from "@/lib/drawing-store";
 import type { PixelEntry } from "@/lib/drawing";
 import { PaymentOutcomeUnknown } from "@/lib/payment-provider";
 import type { PaymentOrder, PaymentProvider, ProviderPayment } from "@/lib/payment-provider";

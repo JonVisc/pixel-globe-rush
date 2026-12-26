@@ -2,7 +2,7 @@ import { randomUUID } from "node:crypto";
 import type { Pool } from "pg";
 import { MAX_DRAWING_PIXELS } from "@/lib/drawing";
 import type { PixelEntry } from "@/lib/drawing";
-import { DrawingError } from "@/lib/drawing-store";
+import { DrawingError } from "@/lib/drawing-errors";
 import { transaction } from "@/lib/postgres";
 
 type Owner = { id: string; publicId: string };

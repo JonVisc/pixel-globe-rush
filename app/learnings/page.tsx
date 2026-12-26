@@ -1,6 +1,5 @@
 import Link from "next/link";
-import BrandIdentity from "@/components/BrandIdentity";
-import SiteInfoLinks from "@/components/SiteInfoLinks";
+import DocumentShell from "@/components/DocumentShell";
 import { CELL_AREA_KM2, COLUMNS, ROWS } from "@/lib/pixel-grid";
 import { pageMetadata } from "@/lib/site-metadata";
 
@@ -12,13 +11,7 @@ export const metadata = pageMetadata({
 
 export default function LearningsPage() {
   return (
-    <div className="app-shell why-shell document-shell">
-      <header className="topbar">
-        <Link className="brand" href="/" aria-label="Pixel Globe Rush home">
-          <BrandIdentity />
-        </Link>
-        <SiteInfoLinks currentPage="learnings" />
-      </header>
+    <DocumentShell currentPage="learnings">
       <main className="why-page story-page learnings-page">
         <article aria-labelledby="learnings-title">
           <div className="story-intro">
@@ -78,6 +71,6 @@ export default function LearningsPage() {
           <Link href="/why">Why I built it</Link>
         </div>
       </main>
-    </div>
+    </DocumentShell>
   );
 }

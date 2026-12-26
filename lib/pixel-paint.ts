@@ -1,4 +1,4 @@
-import { COLUMNS, ROWS } from "@/lib/pixel-grid";
+import { COLUMNS, isPixelIndex, ROWS } from "@/lib/pixel-grid";
 import type { PixelCell } from "@/lib/pixel-grid";
 
 export const WATER_TINT = [30, 112, 173] as const;
@@ -12,7 +12,9 @@ export type PaintInput = {
   end: () => void;
 };
 
-const HEX_COLOR = /^#[0-9a-f]{6}$/i;
+export function isPixelColor(value: unknown): value is string {
+  return typeof value === "string" && /^#[0-9a-f]{6}$/i.test(value);
+}
 
 export function pixelRgb(color: string) {
   const hex = Number.parseInt(color.slice(1), 16);
@@ -58,12 +60,15 @@ export function readPaintDraft(value: string | null): Map<number, string> {
   for (const entry of entries) {
     if (!Array.isArray(entry)) continue;
     const [index, color] = entry;
-    if (Number.isInteger(index) && index >= 0 && index < COLUMNS * ROWS &&
-        typeof color === "string" && HEX_COLOR.test(color)) {
+    if (isPixelIndex(index) && isPixelColor(color)) {
       draft.set(index, color.toLowerCase());
     }
   }
   return draft;
+}
+
+export function formatPixelCount(count: number) {
+  return `${count.toLocaleString("en-US")} ${count === 1 ? "pixel" : "pixels"}`;
 }
 
 export function formatDollarAmount(cents: number) {

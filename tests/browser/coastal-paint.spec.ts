@@ -127,7 +127,7 @@ test("the real drawing review offers no timed reservation", async ({ page }) => 
   await page.getByRole("button", { name: "Checkout", exact: true }).click();
   const dialog = page.getByRole("dialog");
   await expect(dialog.getByText("$1.00 USD", { exact: true })).toBeVisible();
-  await expect(dialog.getByText("Online checkout is still in development.")).toBeVisible();
+  await expect(dialog.getByText("Online checkout is currently unavailable.")).toBeVisible();
   await expect(dialog.getByRole("button", { name: /reserve|hold/i })).toHaveCount(0);
   await expect(dialog.getByText(/15 minutes/i)).toHaveCount(0);
 });

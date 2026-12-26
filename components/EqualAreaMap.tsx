@@ -2,9 +2,12 @@
 
 import { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState } from "react";
 import type { KeyboardEvent, PointerEvent, TouchEvent } from "react";
+import { createCanvasContext } from "@/lib/canvas";
+import { clamp, clampUnit } from "@/lib/math";
 import { useCameraTransition } from "@/lib/camera-transition";
 import { createLandMask, drawLand, loadLand } from "@/lib/land";
-import { cellFromIndex, COLUMNS, project, projectedToCell, ROWS, WORLD_WIDTH_KM, WORLD_HEIGHT_KM, wrapUnit } from "@/lib/pixel-grid";
+import { cellFromIndex, COLUMNS, pixelIndex, project, projectedToCell, ROWS, WORLD_WIDTH_KM, WORLD_HEIGHT_KM, wrapUnit } from "@/lib/pixel-grid";
+import type { GlobeOrigin } from "@/lib/globe-origin";
 import type { PixelCell } from "@/lib/pixel-grid";
 import { isPixelDrag, pointerTravel } from "@/lib/pixel-gesture";
 import { logPixelInteraction } from "@/lib/pixel-logging";
@@ -18,6 +21,7 @@ import { isAtlanticAccent } from "@/lib/atlantic-wordmark";
 import { PIXEL_EDGE } from "@/lib/pixel-outline";
 
 type Props = {
+  tour?: GlobeOrigin[];
   selected: PixelCell | null;
   onSelect: (cell: PixelCell) => void;
   offset: [number, number];
@@ -37,21 +41,19 @@ function worldSize(width: number, height: number, zoom: number) {
   return { worldWidth, worldHeight: worldWidth / ratio };
 }
 
-function clampY(y: number) {
-  return Math.max(0, Math.min(1, y));
+function clampZoom(zoom: number) {
+  return clamp(zoom, 1, MAX_ZOOM);
 }
 
 function pixelCanvas(width: number, height: number) {
-  const canvas = document.createElement("canvas");
-  canvas.width = width;
-  canvas.height = height;
-  const context = canvas.getContext("2d");
+  const context = createCanvasContext(width, height);
   if (!context) return;
-  return { canvas, context, image: context.createImageData(width, height) };
+  return { canvas: context.canvas, context, image: context.createImageData(width, height) };
 }
 
-export default function EqualAreaMap({ selected, onSelect, offset, painted, pixelOverview, highlights, paintInput, areaFrame }: Props) {
+export default function EqualAreaMap({ tour, selected, onSelect, offset, painted, pixelOverview, highlights, paintInput, areaFrame }: Props) {
   const canvas = useRef<HTMLCanvasElement>(null);
+  const track = useMemo(() => tour?.map(({ lat, lng }) => project(lat, lng)), [tour]);
   const redraw = useRef<(() => void) | null>(null);
   const [view, setView] = useState(() => selected ? { ...WORLD_VIEW, x: project(selected.lat, selected.lon).x } : WORLD_VIEW);
   const [land, setLand] = useState<Awaited<ReturnType<typeof loadLand>>>();
@@ -100,7 +102,7 @@ export default function EqualAreaMap({ selected, onSelect, offset, painted, pixe
       if (!viewportWidth || !viewportHeight) return;
       const { worldWidth, worldHeight } = worldSize(viewportWidth, viewportHeight, 1);
       const zoom = Math.min(0.8 * viewportWidth / (width * worldWidth), 0.8 * viewportHeight / (height * worldHeight));
-      setView({ x, y, zoom: Math.max(1, Math.min(MAX_ZOOM, zoom)) });
+      setView({ x, y, zoom: clampZoom(zoom) });
     }
     const observer = new ResizeObserver(([entry]) => fit(entry.contentRect.width, entry.contentRect.height));
     observer.observe(element);
@@ -231,6 +233,29 @@ export default function EqualAreaMap({ selected, onSelect, offset, painted, pixe
 
     const dx = worldWidth / COLUMNS;
     const dy = worldHeight / ROWS;
+    if (track) {
+      context.save();
+      context.strokeStyle = "rgba(255, 85, 85, 0.6)";
+      context.lineWidth = 1.5;
+      context.beginPath();
+      for (let tile = firstTile; tile <= lastTile; tile++) {
+        const tileLeft = left + tile * worldWidth;
+        context.moveTo(tileLeft + track[0].x * worldWidth, top + track[0].y * worldHeight);
+        for (let i = 1; i < track.length; i++) {
+          const { x, y } = track[i];
+          const previous = track[i - 1];
+          // Draw the date-line crossing at both edges of the repeated world.
+          const jump = Math.round(x - previous.x);
+          if (jump) {
+            context.lineTo(tileLeft + (x - jump) * worldWidth, top + y * worldHeight);
+            context.moveTo(tileLeft + (previous.x + jump) * worldWidth, top + previous.y * worldHeight);
+          }
+          context.lineTo(tileLeft + x * worldWidth, top + y * worldHeight);
+        }
+      }
+      context.stroke();
+      context.restore();
+    }
     if (highlights) {
       const groups = [
         { indices: highlights.other, color: OWNER_GROUP_COLOR },
@@ -277,7 +302,7 @@ export default function EqualAreaMap({ selected, onSelect, offset, painted, pixe
     }
 
     if (selected) {
-      const index = selected.row * COLUMNS + selected.col;
+      const index = pixelIndex(selected);
       const inOwnershipGroup = highlights?.matching.includes(index) || highlights?.other.includes(index);
       const y = top + selected.row * dy;
       for (let tile = firstTile; tile <= lastTile; tile++) {
@@ -293,7 +318,7 @@ export default function EqualAreaMap({ selected, onSelect, offset, painted, pixe
       }
     }
     context.restore();
-  }, [land, landMask, offset, painted, highlights, selected, view, overviewCanvas, paintCanvases]);
+  }, [land, landMask, offset, painted, highlights, selected, track, view, overviewCanvas, paintCanvases]);
 
   useLayoutEffect(() => {
     redraw.current = draw;
@@ -320,12 +345,12 @@ export default function EqualAreaMap({ selected, onSelect, offset, painted, pixe
       const x = event.clientX - left - width / 2 - offset[0];
       const y = event.clientY - top - height / 2 - offset[1];
       setView((current) => {
-        const zoom = Math.min(MAX_ZOOM, Math.max(1, current.zoom * Math.exp(-delta * 0.0025)));
+        const zoom = clampZoom(current.zoom * Math.exp(-delta * 0.0025));
         if (zoom === current.zoom) return current;
         if (zoom === 1) return WORLD_VIEW;
         const { worldWidth, worldHeight } = worldSize(width, height, current.zoom);
         const scale = 1 - current.zoom / zoom;
-        return { x: wrapUnit(current.x + x / worldWidth * scale), y: clampY(current.y + y / worldHeight * scale), zoom };
+        return { x: wrapUnit(current.x + x / worldWidth * scale), y: clampUnit(current.y + y / worldHeight * scale), zoom };
       });
     }
     element.addEventListener("wheel", wheel, { passive: false });
@@ -339,7 +364,7 @@ export default function EqualAreaMap({ selected, onSelect, offset, painted, pixe
   function zoomBy(factor: number) {
     stopCamera();
     setView((current) => {
-      const zoom = Math.min(MAX_ZOOM, Math.max(1, current.zoom * factor));
+      const zoom = clampZoom(current.zoom * factor);
       if (zoom === 1) return WORLD_VIEW;
       const center = current.zoom === 1 && selected ? project(selected.lat, selected.lon) : current;
       return { ...center, zoom };
@@ -384,9 +409,9 @@ export default function EqualAreaMap({ selected, onSelect, offset, painted, pixe
       return;
     }
     const start = pinch.current;
-    const zoom = Math.max(1, Math.min(MAX_ZOOM, start.zoom * distance / start.distance));
+    const zoom = clampZoom(start.zoom * distance / start.distance);
     const { worldWidth, worldHeight } = worldSize(bounds.width, bounds.height, zoom);
-    setView(zoom === 1 ? WORLD_VIEW : { x: wrapUnit(start.worldX - x / worldWidth), y: clampY(start.worldY - y / worldHeight), zoom });
+    setView(zoom === 1 ? WORLD_VIEW : { x: wrapUnit(start.worldX - x / worldWidth), y: clampUnit(start.worldY - y / worldHeight), zoom });
   }
 
   function endPinch(event: TouchEvent<HTMLCanvasElement>) {
@@ -424,7 +449,7 @@ export default function EqualAreaMap({ selected, onSelect, offset, painted, pixe
     const { worldWidth, worldHeight } = worldSize(width, height, zoom);
     setView({
       x: wrapUnit(x - dx / worldWidth),
-      y: clampY(y - dy / worldHeight),
+      y: clampUnit(y - dy / worldHeight),
       zoom
     });
   }

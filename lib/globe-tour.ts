@@ -55,3 +55,9 @@ export function idleGlobeOrbit(start: GlobeOrigin) {
     };
   };
 }
+
+export function tourPreview() {
+  const orbit = idleGlobeOrbit(ATLANTIC_CENTER);
+  const steps = 1440;
+  return Array.from({ length: steps + 1 }, (_, i) => orbit(i * TOUR_SECONDS / steps));
+}

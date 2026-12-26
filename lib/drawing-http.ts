@@ -2,12 +2,21 @@ import { randomUUID } from "node:crypto";
 import { NextResponse } from "next/server";
 import type { NextRequest } from "next/server";
 import { MAX_DRAWING_PIXELS, parseDrawingPixels } from "@/lib/drawing";
-import { DrawingError, isDrawingError } from "@/lib/drawing-store";
+import { DrawingError, isDrawingError } from "@/lib/drawing-errors";
 
 const COOKIE = "pixel_globe_rush_owner";
 const MOCK_COOKIE = "pixel_globe_rush_mock_owner";
+const MAX_DRAWING_BODY_LENGTH = 400_000;
 const UUID = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
 const NO_STORE = { "Cache-Control": "no-store" };
+
+export function isJsonRequest(request: NextRequest) {
+  return request.headers.get("content-type")?.split(";")[0]?.trim() === "application/json";
+}
+
+export function validDraftRevision(value: unknown): value is number {
+  return typeof value === "number" && Number.isInteger(value) && value >= 0 && value <= 2147483647;
+}
 
 export function validDrawingId(id: unknown): id is string {
   return typeof id === "string" && UUID.test(id);
@@ -37,10 +46,10 @@ export function drawingReply(data: unknown, owner?: string | null, status = 200,
 
 export async function drawingBody(request: NextRequest) {
   const length = Number(request.headers.get("content-length"));
-  if (length > 400_000) throw new DrawingError(413, "request_too_large", "Drawing request is too large.");
+  if (length > MAX_DRAWING_BODY_LENGTH) throw new DrawingError(413, "request_too_large", "Drawing request is too large.");
   try {
     const text = await request.text();
-    if (text.length > 400_000) throw new DrawingError(413, "request_too_large", "Drawing request is too large.");
+    if (text.length > MAX_DRAWING_BODY_LENGTH) throw new DrawingError(413, "request_too_large", "Drawing request is too large.");
     const data: unknown = JSON.parse(text);
     if (!data || typeof data !== "object" || Array.isArray(data)) throw new Error("Invalid drawing payload");
     return data as Record<string, unknown>;
@@ -53,7 +62,7 @@ export async function drawingBody(request: NextRequest) {
 export async function draftInput(request: NextRequest) {
   const { pixels: input, revision } = await drawingBody(request);
   const pixels = parseDrawingPixels(input);
-  if (!pixels || typeof revision !== "number" || !Number.isInteger(revision) || revision < 0 || revision > 2147483647) {
+  if (!pixels || !validDraftRevision(revision)) {
     throw new DrawingError(400, "invalid_draft", `Send a valid draft revision and up to ${MAX_DRAWING_PIXELS} unique pixels with hex colors.`);
   }
   return { pixels, revision };

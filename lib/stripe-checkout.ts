@@ -2,7 +2,7 @@ import Stripe from "stripe";
 import type { Pool } from "pg";
 import { completeCheckout } from "@/lib/checkout-store";
 import type { CheckoutOwner } from "@/lib/checkout-store";
-import { DrawingError } from "@/lib/drawing-store";
+import { DrawingError } from "@/lib/drawing-errors";
 import { validDrawingId } from "@/lib/drawing-http";
 import { PaymentOutcomeUnknown } from "@/lib/payment-provider";
 import type { PaymentOrder, PaymentProvider, ProviderPayment } from "@/lib/payment-provider";

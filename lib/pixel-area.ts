@@ -1,4 +1,5 @@
-import { cellFromIndex, COLUMNS, ROWS, wrapUnit } from "@/lib/pixel-grid";
+import { clamp } from "@/lib/math";
+import { cellFromPixelIndex, COLUMNS, ROWS, wrapUnit } from "@/lib/pixel-grid";
 
 const RADIANS = Math.PI / 180;
 export const MAX_FRAMED_GLOBE_ANGLE = 80 * RADIANS;
@@ -6,7 +7,7 @@ export const MAX_FRAMED_GLOBE_ANGLE = 80 * RADIANS;
 export type PixelAreaFrame = ReturnType<typeof framePixelArea>;
 
 export function framePixelArea(indices: number[]) {
-  const cells = indices.map((index) => cellFromIndex(index % COLUMNS, Math.floor(index / COLUMNS)));
+  const cells = indices.map(cellFromPixelIndex);
   const columns = [...new Set(cells.map(({ col }) => col))].sort((a, b) => a - b);
   let start = columns[0];
   let gap = 0;
@@ -38,7 +39,7 @@ export function framePixelArea(indices: number[]) {
     const cy = Math.cos(phi) * Math.sin(lambda);
     const cz = Math.sin(phi);
     const minDot = Math.min(...directions.map((point) => cx * point.x + cy * point.y + cz * point.z));
-    const angle = Math.acos(Math.max(-1, Math.min(1, minDot)));
+    const angle = Math.acos(clamp(minDot, -1, 1));
     // Include cell edges, including the wider latitude span of polar rows.
     const padding = Math.max(...cells.map(({ row, lat }) => {
       const north = Math.asin(1 - 2 * row / ROWS);

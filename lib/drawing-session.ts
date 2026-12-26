@@ -4,7 +4,7 @@ import type { NextRequest } from "next/server";
 import { buyerAuthEnabled } from "@/lib/buyer-auth";
 import { draftOwner, guestCookie } from "@/lib/drawing-http";
 import { findSignedInOwner, isLinkedOwner } from "@/lib/drawing-owner";
-import { DrawingError } from "@/lib/drawing-store";
+import { DrawingError } from "@/lib/drawing-errors";
 import { databasePool } from "@/lib/postgres";
 
 export async function signedInSubject(mock: boolean) {

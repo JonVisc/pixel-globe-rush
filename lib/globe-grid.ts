@@ -1,9 +1,11 @@
+import { createCanvasContext } from "@/lib/canvas";
+import { clampUnit } from "@/lib/math";
 import { CanvasTexture, DataTexture, LinearFilter, MeshPhongMaterial, RGFormat, SRGBColorSpace } from "three";
 import { drawLand } from "@/lib/land";
 import type { loadLand } from "@/lib/land";
 import { pixelRgb, WATER_TINT } from "@/lib/pixel-paint";
 import type { PaintedPixels } from "@/lib/pixel-paint";
-import { COLUMNS, ROWS, wrapUnit } from "@/lib/pixel-grid";
+import { CELL_COUNT, COLUMNS, ROWS, wrapUnit } from "@/lib/pixel-grid";
 import { CONTENT_GROUP_COLOR, OWNER_GROUP_COLOR, SEARCH_AREA_COLOR } from "@/lib/pixel-content";
 import type { PixelHighlights } from "@/lib/pixel-content";
 import { PIXEL_OVERVIEW_COLUMNS, PIXEL_OVERVIEW_ROWS, PIXEL_OVERVIEW_SCALE } from "@/lib/pixel-feed";
@@ -15,17 +17,14 @@ type Land = Awaited<ReturnType<typeof loadLand>>;
 const PAINT_TEXTURE_WIDTH = 2048;
 const OTHER_OWNER_FLAG = 16;
 const MATCHING_CONTENT_FLAG = 32;
-const PAINT_TEXTURE_HEIGHT = Math.ceil(COLUMNS * ROWS / PAINT_TEXTURE_WIDTH);
+const PAINT_TEXTURE_HEIGHT = Math.ceil(CELL_COUNT / PAINT_TEXTURE_WIDTH);
 const MAX_PAINT_UPDATE_RANGES = 4096;
 const PHOTO_PREVIEW_ALPHA = 192;
 
 function coastlineTexture(width: number, height: number) {
-  const canvas = document.createElement("canvas");
-  canvas.width = width;
-  canvas.height = height;
-  const context = canvas.getContext("2d");
+  const context = createCanvasContext(width, height);
   if (!context) throw new Error("Coastline canvas is unavailable.");
-  const texture = new CanvasTexture(canvas);
+  const texture = new CanvasTexture(context.canvas);
   texture.colorSpace = SRGBColorSpace;
   return { context, texture };
 }
@@ -262,7 +261,7 @@ export function createGlobeSurface(land: Land) {
       selectedDirection.value = direction;
     },
     updateCoastlines(lat: number, lng: number, altitude: number, aspect: number) {
-      coastDetail.value = Math.max(0, Math.min(1, (0.2 - altitude) / 0.12));
+      coastDetail.value = clampUnit((0.2 - altitude) / 0.12);
       if (coastDetail.value === 0) return;
 
       const x = wrapUnit((lng + 180) / 360);

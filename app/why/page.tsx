@@ -1,6 +1,5 @@
 import Link from "next/link";
-import BrandIdentity from "@/components/BrandIdentity";
-import SiteInfoLinks from "@/components/SiteInfoLinks";
+import DocumentShell from "@/components/DocumentShell";
 import { pageMetadata } from "@/lib/site-metadata";
 
 export const metadata = pageMetadata({
@@ -11,13 +10,7 @@ export const metadata = pageMetadata({
 
 export default function WhyPage() {
   return (
-    <div className="app-shell why-shell document-shell">
-      <header className="topbar">
-        <Link className="brand" href="/" aria-label="Pixel Globe Rush home">
-          <BrandIdentity />
-        </Link>
-        <SiteInfoLinks currentPage="why" />
-      </header>
+    <DocumentShell currentPage="why">
       <main className="why-page story-page">
         <div className="story-intro">
           <h1>Why Pixel Globe Rush?</h1>
@@ -43,6 +36,6 @@ export default function WhyPage() {
           <Link href="/content-policy">Content Policy</Link>
         </div>
       </main>
-    </div>
+    </DocumentShell>
   );
 }

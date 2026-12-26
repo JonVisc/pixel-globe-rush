@@ -1,21 +1,14 @@
 import Link from "next/link";
 import type { ReactNode } from "react";
-import BrandIdentity from "@/components/BrandIdentity";
-import SiteInfoLinks from "@/components/SiteInfoLinks";
+import DocumentShell from "@/components/DocumentShell";
 
 export default function PolicyLayout({ children }: { children: ReactNode }) {
   return (
-    <div className="app-shell why-shell document-shell">
-      <header className="topbar">
-        <Link className="brand" href="/" aria-label="Pixel Globe Rush home">
-          <BrandIdentity />
-        </Link>
-        <SiteInfoLinks />
-      </header>
+    <DocumentShell>
       <main className="why-page policy-page">
         {children}
         <Link className="why-return" href="/">Explore the globe</Link>
       </main>
-    </div>
+    </DocumentShell>
   );
 }

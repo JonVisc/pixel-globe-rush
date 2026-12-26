@@ -1,11 +1,11 @@
 import countries from "@/data/countries.json";
 import places from "@/data/places.json";
 import land from "@/public/land.json";
-import type { Land } from "./land";
-import { createLandCoverage } from "./paint-eligibility";
-import { COLUMNS, EARTH_RADIUS_KM } from "./pixel-grid";
-import type { PixelCell } from "./pixel-grid";
-import type { PlaceInfo } from "./place-info";
+import type { Land } from "@/lib/land";
+import { createLandCoverage } from "@/lib/paint-eligibility";
+import { EARTH_RADIUS_KM, pixelIndex } from "@/lib/pixel-grid";
+import type { PixelCell } from "@/lib/pixel-grid";
+import type { PlaceInfo } from "@/lib/place-info";
 
 type Ring = number[][];
 type Polygon = Ring[];
@@ -39,7 +39,7 @@ function distanceKm(lat: number, lon: number, place: { lat: number; lon: number 
 
 export function localPlace({ col, row, lat, lon }: PixelCell): PlaceInfo {
   landCoverage ??= createLandCoverage(land as unknown as Land);
-  if (!landCoverage[row * COLUMNS + col]) {
+  if (!landCoverage[pixelIndex({ col, row })]) {
     return { lat, lon, displayName: "Water", surface: "water" };
   }
 

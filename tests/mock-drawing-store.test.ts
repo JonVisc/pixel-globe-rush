@@ -10,16 +10,12 @@ import { GET as readContent, PUT as writeContent } from "@/app/api/pixels/conten
 import { mockDrawingEnabled } from "@/lib/drawing-backend";
 import { DRAFT_ACTIVITY_MINUTES, HOLD_MINUTES } from "@/lib/drawing";
 import type { DraftState, PixelEntry } from "@/lib/drawing";
-import { DrawingError } from "@/lib/drawing-store";
+import { hasCode } from "@/tests/drawing-error";
 import { createMockDrawingStore } from "@/lib/mock-drawing-store";
 import { COLUMNS } from "@/lib/pixel-grid";
 import { purchaseShareCode } from "@/lib/purchase-share";
 
 const pixels: PixelEntry[] = [[1, "#ff8b38"], [2, "#63c9f4"]];
-
-function hasCode(code: string) {
-  return (error: unknown) => error instanceof DrawingError && error.code === code;
-}
 
 test("the mock fixture exposes owned cells and rejects an overlapping drawing without a partial hold", () => {
   const store = createMockDrawingStore();

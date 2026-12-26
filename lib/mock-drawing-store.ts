@@ -1,7 +1,7 @@
 import { randomUUID } from "node:crypto";
 import { CONFIRMED_PAGE_SIZE, DRAFT_ACTIVITY_MINUTES, HOLD_MINUTES } from "@/lib/drawing";
 import type { DraftState, Drawing, PixelEntry } from "@/lib/drawing";
-import { DrawingError } from "@/lib/drawing-store";
+import { activeHoldError, DrawingError, expectRevision } from "@/lib/drawing-errors";
 import { COLUMNS } from "@/lib/pixel-grid";
 import { PIXEL_PRICE_CENTS } from "@/lib/pixel-paint";
 import type { OwnedPixelSelection, PixelContent } from "@/lib/pixel-content";
@@ -56,12 +56,6 @@ export function createMockDrawingStore(now = Date.now) {
     return getDraft(owner);
   }
 
-  function expectRevision(draft: DraftState, revision: number) {
-    if (draft.revision !== revision) {
-      throw new DrawingError(409, "stale_draft", "This draft changed in another tab. Reload to see the saved version.");
-    }
-  }
-
   function holdFor(owner: string, id: string) {
     const reservation = reservations.get(owner);
     if (reservation?.drawing.id !== id) throw new DrawingError(404, "hold_not_found", "This hold was not found.");
@@ -72,10 +66,6 @@ export function createMockDrawingStore(now = Date.now) {
     for (const [index] of reservation.pixels) {
       if (held.get(index) === reservation.drawing) held.delete(index);
     }
-  }
-
-  function activeHoldError() {
-    return new DrawingError(409, "active_hold", "Release the current hold before changing this drawing.");
   }
 
   return {

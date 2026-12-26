@@ -2,6 +2,7 @@
 
 import { useState } from "react";
 import type { FormEvent } from "react";
+import { formatPixelCount } from "@/lib/pixel-paint";
 import { MAX_DRAWING_PIXELS } from "@/lib/drawing";
 import { STATEMENT_LIMIT, WEBSITE_LIMIT } from "@/lib/pixel-content";
 import type { OwnedPixelSelection } from "@/lib/pixel-content";
@@ -68,7 +69,7 @@ export default function PixelContentEditor({ selection, indices, onChoose, onCan
       {problem && <p className="summary" role="alert">{problem}</p>}
       <div className="pixel-content-actions">
         <button type="submit" disabled={saving || !indices.length}>
-          {clearing ? "Clear content on" : "Save to"} {indices.length.toLocaleString("en-US")} {indices.length === 1 ? "pixel" : "pixels"}
+          {clearing ? "Clear content on" : "Save to"} {formatPixelCount(indices.length)}
         </button>
         <button type="button" disabled={saving} onClick={onCancel}>Cancel</button>
       </div>

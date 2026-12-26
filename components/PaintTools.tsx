@@ -5,7 +5,7 @@ import Link from "next/link";
 import { Button, CloseButton } from "@/components/Button";
 import CopyPurchaseLink from "@/components/CopyPurchaseLink";
 import { purchaseShareCode } from "@/lib/purchase-share";
-import { formatDollarAmount, formatPixelPrice } from "@/lib/pixel-paint";
+import { formatDollarAmount, formatPixelCount, formatPixelPrice } from "@/lib/pixel-paint";
 import type { DraftState, Drawing } from "@/lib/drawing";
 import type { BrushSize, PaintedPixels } from "@/lib/pixel-paint";
 import type { Simulation } from "@/lib/simulated-payments";
@@ -108,7 +108,7 @@ export default function PaintTools({
           ))}
           <input type="color" value={color} disabled={editBlocked} aria-label="Custom paint color" title="Custom paint color" onChange={(event) => chooseColor(event.target.value)} />
         </div>
-        <span className="paint-count">{count ? `${count.toLocaleString("en-US")} ${count === 1 ? "pixel" : "pixels"}` : tool === "move" ? "Drag to move" : tool === "eraser" ? "Drag to erase" : "Drag to paint"}</span>
+        <span className="paint-count">{count ? formatPixelCount(count) : tool === "move" ? "Drag to move" : tool === "eraser" ? "Drag to erase" : "Drag to paint"}</span>
       </div>
       <div className="paint-actions">
         <button type="button" className="paint-primary" onClick={onReview} disabled={!canReview}>Checkout</button>
@@ -186,7 +186,7 @@ export function DrawingReview({ mock, confirmMock, simulation, stripe, stripeMod
         </ul>
       )}
       <div className="drawing-total">
-        <span>{count.toLocaleString("en-US")} {count === 1 ? "pixel" : "pixels"}{frozen ? "" : " at $1.00 each"}</span>
+        <span>{formatPixelCount(count)}{frozen ? "" : ` at ${formatPixelPrice(1)} each`}</span>
         <strong>{total} USD</strong>
       </div>
       {mock && <p className="paint-note">Mock mode. No payment will be charged.</p>}

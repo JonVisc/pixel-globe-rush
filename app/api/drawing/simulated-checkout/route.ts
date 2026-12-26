@@ -1,6 +1,6 @@
 import type { NextRequest } from "next/server";
 import { cancelCheckout, checkoutAttemptId, completeCheckout, startCheckout } from "@/lib/checkout-store";
-import { databaseDisabled, drawingBody, drawingFailure, drawingReply, validDrawingId } from "@/lib/drawing-http";
+import { databaseDisabled, drawingBody, drawingFailure, drawingReply, isJsonRequest, validDraftRevision, validDrawingId } from "@/lib/drawing-http";
 import { drawingSession, signedInSubject } from "@/lib/drawing-session";
 import { getDraft } from "@/lib/drawing-store";
 import { buyerAuthEnabled } from "@/lib/buyer-auth";
@@ -15,7 +15,7 @@ async function checkout(request: NextRequest, action: "start" | "complete" | "ca
   if (!simulatedCheckoutEnabled()) return drawingReply({ error: "Simulated checkout is unavailable." }, undefined, 404);
   const pool = databasePool();
   if (!pool) return databaseDisabled();
-  if (request.headers.get("content-type")?.split(";")[0]?.trim() !== "application/json") {
+  if (!isJsonRequest(request)) {
     return drawingReply({ error: "Expected a JSON checkout request." }, undefined, 415);
   }
   try {
@@ -31,7 +31,7 @@ async function checkout(request: NextRequest, action: "start" | "complete" | "ca
     }
     const provider = simulatedPayments(pool, scenario as Simulation | undefined);
     if (action === "start") {
-      if (typeof revision !== "number" || !Number.isInteger(revision) || revision < 0 || revision > 2147483647) {
+      if (!validDraftRevision(revision)) {
         return drawingReply({ error: "Invalid draft revision." }, undefined, 400);
       }
       await startCheckout(pool, provider, buyer, id, revision);

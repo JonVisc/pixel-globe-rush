@@ -1,4 +1,5 @@
-import { COLUMNS, ROWS } from "@/lib/pixel-grid";
+import { isPixelIndex } from "@/lib/pixel-grid";
+import { isPixelColor } from "@/lib/pixel-paint";
 
 export const MAX_DRAWING_PIXELS = 10_000;
 export const HOLD_MINUTES = 15;
@@ -33,8 +34,7 @@ export function parseDrawingPixels(value: unknown): PixelEntry[] | null {
   for (const entry of value) {
     if (!Array.isArray(entry) || entry.length !== 2) return null;
     const [index, color] = entry;
-    if (!Number.isInteger(index) || index < 0 || index >= COLUMNS * ROWS || entries.has(index) ||
-        typeof color !== "string" || !/^#[0-9a-f]{6}$/i.test(color)) return null;
+    if (!isPixelIndex(index) || entries.has(index) || !isPixelColor(color)) return null;
     entries.set(index, color.toLowerCase());
   }
   return [...entries].sort(([a], [b]) => a - b);

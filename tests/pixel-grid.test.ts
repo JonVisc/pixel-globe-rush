@@ -1,8 +1,8 @@
 import assert from "node:assert/strict";
 import { test } from "node:test";
 import {
-  CELL_AREA_KM2, COLUMNS, LAND_EQUIVALENT_CELLS, ROWS, cellFromIndex,
-  coordinateToCell, project, projectedToCell
+  CELL_AREA_KM2, CELL_COUNT, COLUMNS, LAND_EQUIVALENT_CELLS, ROWS, cellFromIndex,
+  cellFromPixelIndex, coordinateToCell, isPixelIndex, pixelIndex, project, projectedToCell
 } from "@/lib/pixel-grid";
 
 test("the globe and map share cell IDs at each cell center", () => {
@@ -43,4 +43,16 @@ test("cell area and the land-equivalent estimate match the documented grid", () 
   assert.equal(ROWS, 1044);
   assert(Math.abs(CELL_AREA_KM2 - 148.9) < 0.05);
   assert(Math.abs(LAND_EQUIVALENT_CELLS - 1_000_000) < 1000);
+});
+
+test("flat pixel indices round-trip at row and grid boundaries", () => {
+  for (const index of [0, COLUMNS - 1, COLUMNS, CELL_COUNT - 1]) {
+    assert.ok(isPixelIndex(index));
+    const cell = cellFromPixelIndex(index);
+    assert.equal(cell.id, `${index % COLUMNS}:${Math.floor(index / COLUMNS)}`);
+    assert.equal(pixelIndex(cell), index);
+  }
+  for (const invalid of [-1, 0.5, CELL_COUNT, "0", NaN, null]) {
+    assert.equal(isPixelIndex(invalid), false);
+  }
 });

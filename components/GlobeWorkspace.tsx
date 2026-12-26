@@ -16,12 +16,13 @@ import { BuyerAccountMenu } from "@/components/BuyerAccount";
 import PaintTools, { DrawingReview } from "@/components/PaintTools";
 import type { PaintTool } from "@/components/PaintTools";
 import { useCameraTransition } from "@/lib/camera-transition";
-import { CELL_AREA_KM2, COLUMNS, LAND_EQUIVALENT_CELLS } from "@/lib/pixel-grid";
+import { CELL_AREA_KM2, LAND_EQUIVALENT_CELLS, pixelIndex } from "@/lib/pixel-grid";
 import type { PixelCell } from "@/lib/pixel-grid";
 import { paintShortcut } from "@/lib/paint-shortcut";
 import { logPixelInteraction } from "@/lib/pixel-logging";
 import { wikipediaLocalityLink } from "@/lib/place-info";
 import type { PlaceInfo } from "@/lib/place-info";
+import { formatPixelCount } from "@/lib/pixel-paint";
 import type { BrushSize } from "@/lib/pixel-paint";
 import { usePaintDraft } from "@/lib/use-paint-draft";
 import { MAX_DRAWING_PIXELS } from "@/lib/drawing";
@@ -55,6 +56,8 @@ export default function GlobeWorkspace({ sharedPixels, origin }: { sharedPixels?
   const [view, setView] = useState<View>("globe");
   const [rotateGlobe, setRotateGlobe] = useState<boolean>();
   const [showWelcome, setShowWelcome] = useState(false);
+  const [showTour, setShowTour] = useState(false);
+  const [tour, setTour] = useState<GlobeOrigin[]>();
   const [showInventory, setShowInventory] = useState(false);
   const [selected, setSelected] = useState<PixelCell | null>(null);
   const [searchedPlace, setSearchedPlace] = useState<PlaceSearchResult | null>(null);
@@ -85,16 +88,25 @@ export default function GlobeWorkspace({ sharedPixels, origin }: { sharedPixels?
   }, [sharedPixels]);
 
   useEffect(() => {
-    function toggleInventory(event: KeyboardEvent) {
+    function toggleOverlay(event: KeyboardEvent) {
       if (event.defaultPrevented || event.altKey || event.ctrlKey || event.metaKey || !event.shiftKey ||
-        event.key.toLowerCase() !== "i" || isEditingField(event.target)) return;
+        isEditingField(event.target)) return;
+      const key = event.key.toLowerCase();
+      const toggle = key === "i" ? setShowInventory : key === "t" ? setShowTour : undefined;
+      if (!toggle) return;
       event.preventDefault();
-      if (!event.repeat) setShowInventory((visible) => !visible);
+      if (!event.repeat) toggle((visible) => !visible);
     }
 
-    window.addEventListener("keydown", toggleInventory);
-    return () => window.removeEventListener("keydown", toggleInventory);
+    window.addEventListener("keydown", toggleOverlay);
+    return () => window.removeEventListener("keydown", toggleOverlay);
   }, []);
+
+  useEffect(() => {
+    if (showTour && !tour) {
+      void import("@/lib/globe-tour").then(({ tourPreview }) => setTour(tourPreview()));
+    }
+  }, [showTour, tour]);
 
   useEffect(() => {
     if (sharedPixels || new URLSearchParams(window.location.search).has("resume")) return;
@@ -131,7 +143,7 @@ export default function GlobeWorkspace({ sharedPixels, origin }: { sharedPixels?
   const { start: animateOffset } = useCameraTransition();
   const showLocationDetails = selected !== null && !paintMode;
   const selectedId = selected?.id;
-  const selectedIndex = selected ? selected.row * COLUMNS + selected.col : undefined;
+  const selectedIndex = selected ? pixelIndex(selected) : undefined;
   const selectedIsOwned = selectedIndex !== undefined && database.locked.has(selectedIndex);
   const showPixelLoadStatus = !database.ownershipLoaded && database.status !== "offline";
   const pixelLoadFailed = database.ownershipFailed || database.status === "failed";
@@ -183,7 +195,7 @@ export default function GlobeWorkspace({ sharedPixels, origin }: { sharedPixels?
   const select = useCallback((cell: PixelCell) => {
     if (paintMode) return;
     if (editingHere) {
-      const index = cell.row * COLUMNS + cell.col;
+      const index = pixelIndex(cell);
       if (!ownedIndices.has(index)) return;
       setContentEdit((current) => {
         if (!current) return current;
@@ -236,6 +248,11 @@ export default function GlobeWorkspace({ sharedPixels, origin }: { sharedPixels?
     const timer = window.setTimeout(() => changeCheckout("PATCH", checkoutDrawing.id), 2500);
     return () => window.clearTimeout(timer);
   }, [changeCheckout, checkoutBusy, checkoutDrawing, returnedFromStripe, reviewing, stripeCheckout]);
+
+  function enterPaintMode() {
+    changePaintMode(true);
+    workspace.current?.focus({ preventScroll: true });
+  }
 
   function changePaintMode(active: boolean) {
     input.end();
@@ -448,11 +465,11 @@ export default function GlobeWorkspace({ sharedPixels, origin }: { sharedPixels?
       <section className="workspace" ref={workspace} tabIndex={-1} aria-label="Explore Earth" onPointerUpCapture={logPointerRelease}>
         {view === "globe" ? (
           <PixelGlobe key={resetCount} onSelect={select} selected={selected} offset={offset} painted={visiblePaint} photoPreviewCells={photoPreviewCells}
-            pixelOverview={database.pixelOverview} highlights={highlights} paintInput={paintInput} focusArea={focusArea} origin={rotateGlobe ? ATLANTIC_CENTER : origin}
+            tour={showTour ? tour : undefined} pixelOverview={database.pixelOverview} highlights={highlights} paintInput={paintInput} focusArea={focusArea} origin={rotateGlobe ? ATLANTIC_CENTER : origin}
             rotating={rotateGlobe === true && !paintMode && !showWelcome} onPauseRotation={() => setRotateGlobe(false)}
             onToggleRotation={paintMode ? undefined : () => setRotateGlobe((current) => !current)} />
         ) : <EqualAreaMap onSelect={select} selected={selected} offset={offset} painted={visiblePaint}
-          pixelOverview={database.pixelOverview} highlights={highlights} paintInput={paintInput} areaFrame={focusArea?.frame.map} />}
+          tour={showTour ? tour : undefined} pixelOverview={database.pixelOverview} highlights={highlights} paintInput={paintInput} areaFrame={focusArea?.frame.map} />}
 
         <div className="workspace-sidebar" ref={panel}>
           <PlaceSearch key={searchReset} onChoose={(place) => {
@@ -493,10 +510,7 @@ export default function GlobeWorkspace({ sharedPixels, origin }: { sharedPixels?
                 {selectedIsExample && (
                   <div className="example-ad-selection">
                     <p>Sample logo · Pixels available to buy</p>
-                    <button type="button" disabled={editBlocked} onClick={() => {
-                      changePaintMode(true);
-                      workspace.current?.focus({ preventScroll: true });
-                    }}>Switch to Paint Mode</button>
+                    <button type="button" disabled={editBlocked} onClick={enterPaintMode}>Switch to Paint Mode</button>
                   </div>
                 )}
                 <div className="detail-row"><span>AREA</span><strong>{CELL_AREA_KM2.toFixed(1)} km²</strong></div>
@@ -612,16 +626,13 @@ export default function GlobeWorkspace({ sharedPixels, origin }: { sharedPixels?
               }} />
             </div>
             <div className="drawing-actions">
-              <button type="button" className="paint-primary" onClick={() => {
-                changePaintMode(true);
-                workspace.current?.focus({ preventScroll: true });
-              }}>Switch to Paint Mode</button>
+              <button type="button" className="paint-primary" onClick={enterPaintMode}>Switch to Paint Mode</button>
             </div>
           </dialog>
         )}
 
         {!paintMode && !selected && !searchedPlace && <p className="globe-hint">
-          {purchase ? `Shared purchase · ${purchase.indices.length.toLocaleString("en-US")} ${purchase.indices.length === 1 ? "pixel" : "pixels"}${
+          {purchase ? `Shared purchase · ${formatPixelCount(purchase.indices.length)}${
             view === "globe" && purchase.frame.globe.angle > MAX_FRAMED_GLOBE_ANGLE ? " · Use the equal-area map to see every pixel" : ""}` :
             view === "globe" ? "Drag to rotate · Scroll or pinch to zoom · Select a pixel" : "Drag to pan · Scroll to zoom · Select a pixel"}
           {showExampleAds && <span className="example-ad-key">Dotted frames mark fictional logos on pixels available to buy.</span>}

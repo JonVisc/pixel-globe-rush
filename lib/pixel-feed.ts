@@ -1,7 +1,7 @@
-import { COLUMNS, ROWS } from "@/lib/pixel-grid";
+import { CELL_COUNT, COLUMNS, ROWS } from "@/lib/pixel-grid";
 
 export const PIXELS_PER_BAND = COLUMNS * 48;
-export const PIXEL_BAND_COUNT = Math.ceil(COLUMNS * ROWS / PIXELS_PER_BAND);
+export const PIXEL_BAND_COUNT = Math.ceil(CELL_COUNT / PIXELS_PER_BAND);
 export const PIXEL_FEED_RECORD_BYTES = 7;
 export const PIXEL_OVERVIEW_SCALE = 16;
 export const PIXEL_OVERVIEW_COLUMNS = Math.ceil(COLUMNS / PIXEL_OVERVIEW_SCALE);

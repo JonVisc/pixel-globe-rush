@@ -2,6 +2,7 @@ import { randomUUID } from "node:crypto";
 import type { Pool, PoolClient } from "pg";
 import { CONFIRMED_PAGE_SIZE, DRAFT_ACTIVITY_MINUTES, HOLD_MINUTES } from "@/lib/drawing";
 import type { DraftState, Drawing, PixelEntry } from "@/lib/drawing";
+import { activeHoldError, DrawingError, expectRevision } from "@/lib/drawing-errors";
 import { PIXEL_PRICE_CENTS } from "@/lib/pixel-paint";
 import { transaction } from "@/lib/postgres";
 import type { SharedPurchase } from "@/lib/purchase-share";
@@ -17,22 +18,6 @@ type DrawingRow = {
 };
 type DraftWithDrawing = DraftRow & { drawing: Drawing | null };
 type Database = Pool | PoolClient;
-
-// Next.js can load separate copies of this class in different route bundles.
-const DRAWING_ERROR = Symbol.for("pixel-globe-rush.drawing-error");
-
-export class DrawingError extends Error {
-  readonly [DRAWING_ERROR] = true;
-  override name = "DrawingError";
-
-  constructor(readonly status: number, readonly code: string, message: string, readonly conflicts?: number[]) {
-    super(message);
-  }
-}
-
-export function isDrawingError(error: unknown): error is DrawingError {
-  return error instanceof Error && DRAWING_ERROR in error;
-}
 
 const DRAWING_COLUMNS = `id, expires_at, amount_cents, pixels, payment_reference,
   CASE WHEN state = 'held' AND expires_at <= clock_timestamp() THEN 'expired' ELSE state END AS state`;
@@ -68,16 +53,6 @@ export async function writeDraft(client: PoolClient, owner: string, pixels: Pixe
     `UPDATE pixel_drafts SET pixels = $2::jsonb, revision = revision + 1, updated_at = clock_timestamp()
      WHERE owner_id = $1 RETURNING pixels, revision`, [owner, JSON.stringify(pixels)]);
   return rows[0];
-}
-
-function expectRevision(draft: DraftRow, revision: number) {
-  if (draft.revision !== revision) {
-    throw new DrawingError(409, "stale_draft", "This draft changed in another tab. Reload to see the saved version.");
-  }
-}
-
-function activeHoldError() {
-  return new DrawingError(409, "active_hold", "Release the current hold before changing this drawing.");
 }
 
 export async function getDraft(pool: Pool, owner: string, subject?: string): Promise<DraftState> {

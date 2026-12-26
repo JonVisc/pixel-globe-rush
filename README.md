@@ -13,6 +13,15 @@ pnpm run dev
 
 Open http://localhost:3000. To run a production build, use `pnpm run build` followed by `pnpm start`. The project also provides `pnpm run lint` and `pnpm run typecheck`.
 
+## Shared code
+
+Keep reusable logic in `lib/` alongside the domain it serves.
+
+- `pixel-grid.ts` owns projection and cell IDs. Use `pixelIndex(cell)` for storage and `cellFromPixelIndex(index)` to recover the cell. Validate external indices with `isPixelIndex` first.
+- `pixel-paint.ts` owns paint colors, pixel counts, and price formatting. `drawing.ts` validates complete drafts.
+- `drawing-http.ts` handles request validation and responses. `drawing-errors.ts` defines errors and conflict checks shared by both drawing stores.
+- `math.ts` and `canvas.ts` contain general numeric and canvas helpers. Shared React markup lives in `components/`, including `DocumentShell.tsx` for informational and policy pages.
+
 ## Tests
 
 Run `pnpm test` for the TypeScript tests in `tests/`. They cover the shared grid, click and drag detection, camera easing, location lookups, and Wikipedia links. The place API tests mock the geocoder, so they run without credentials or network access.
@@ -20,6 +29,8 @@ Run `pnpm test` for the TypeScript tests in `tests/`. They cover the shared grid
 Run `pnpm exec playwright install chromium` once, then `pnpm run test:browser` for the coastal painting regression. It starts a local mock server and requires no PostgreSQL connection.
 
 ## Explore
+
+Press **Shift+T** to toggle the red camera route on the globe or equal-area map. Adjust the waypoints in `lib/globe-tour.ts` to change both the preview and the tour.
 
 - Both views fill the viewport. Selecting a pixel opens a details panel and centers the pixel in the open space. Close the panel with its close button or Escape.
 - **Globe** · Drag to rotate and scroll to zoom. Individual cells and sharper coastlines appear at close zoom. Select a cell to highlight it and center the globe on it. The 3D view requires WebGL 2.

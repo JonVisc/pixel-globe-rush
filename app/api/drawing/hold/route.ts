@@ -1,7 +1,7 @@
 import type { NextRequest } from "next/server";
 import { databaseDisabled, draftInput, draftOwner, drawingBody, drawingFailure, drawingReply, validDrawingId } from "@/lib/drawing-http";
 import { drawingBackend, mockDrawingBackend } from "@/lib/drawing-backend";
-import { DrawingError } from "@/lib/drawing-store";
+import { DrawingError } from "@/lib/drawing-errors";
 import { loadServerPaintEligibility } from "@/lib/server-paint-eligibility";
 import { drawingSession, signedInSubject } from "@/lib/drawing-session";
 
