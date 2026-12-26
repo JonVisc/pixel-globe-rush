@@ -1,4 +1,4 @@
-import { drawNeighborhood } from "@/lib/artwork/neighborhood";
+import { drawNeighborhood, drawTrial } from "@/lib/artwork/neighborhood";
 import { drawMiniature } from "@/lib/artwork/miniatures";
 import { artwork } from "@/lib/artwork/catalog";
 import { createCanvasContext } from "@/lib/canvas";
@@ -12,7 +12,10 @@ export function rasterize(id: number, site: Site) {
   if (!context) return;
   let name: string;
   let order: ReturnType<typeof drawMiniature>["order"] = "across";
-  if (site.format === "illustration") {
+  if (site.trial) {
+    name = drawTrial(context, site.trial, id);
+    order = "down";
+  } else if (site.format === "illustration") {
     const art = artwork(id);
     name = art.name;
     context.translate(width / 2, height / 2);

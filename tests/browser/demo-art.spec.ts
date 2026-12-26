@@ -60,3 +60,12 @@ test("a plain text sign is clearly identified as a demo and can be painted over"
   await expect(page.locator(".map-canvas")).toHaveClass(/is-painting/);
   await expect(page.getByRole("button", { name: "Demo artists" })).toHaveCount(0);
 });
+
+test("an abandoned brush test is labeled as an unfinished demo sketch", async ({ page }) => {
+  const site = placeArtwork(await loadServerPaintEligibility()).find(({ trial }) => trial === "swatches")!;
+  await page.clock.setFixedTime(new Date(59 * 20 * 1_500_000 * 1000));
+  await page.goto("/");
+  // The first color sample runs horizontally across the top left.
+  await selectMapCell(page, site.left + Math.floor(site.width * 0.25), site.top + Math.floor(site.height * 0.17));
+  await expect(page.getByText("Demo sketch · Brush test (unfinished)", { exact: true })).toBeVisible();
+});

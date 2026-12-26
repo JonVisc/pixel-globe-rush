@@ -522,7 +522,7 @@ export default function GlobeWorkspace({ sharedPixels, origin }: { sharedPixels?
                 )}
                 {selectedDemo && (
                   <div className="demo-selection">
-                    <p>{selectedDemo.art.site.format === "sign" ? "Demo ad" : "Demo art"} · {selectedDemo.art.name}{selectedDemo.progress < 1 ? " (in progress)" : ""}</p>
+                    <p>{selectedDemo.art.site.trial ? "Demo sketch" : selectedDemo.art.site.format === "sign" ? "Demo ad" : "Demo art"} · {selectedDemo.art.name}{selectedDemo.art.site.trial && !selectedDemo.drawing ? " (unfinished)" : selectedDemo.progress < 1 ? " (in progress)" : ""}</p>
                     <p>This artwork is temporary. Paint here to make this spot yours.</p>
                     <button type="button" disabled={editBlocked} onClick={enterPaintMode}>Start painting</button>
                   </div>

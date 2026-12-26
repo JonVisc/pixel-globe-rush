@@ -4,18 +4,18 @@ type Board = [headline: string, detail: string, paper: string, ink: string, acce
 const boards: Board[] = [
   ["TOW", "24 HR SERVICE", "#ffdc17", "#171717", "#ca2419"],
   ["BAGELS", "HOT • FRESH", "#fff4c6", "#b62b14", "#226332"],
-  ["RENT A VAN", "", "#162fa3", "#ffffff", "#fecc28"],
+  ["AREPAS", "", "#162fa3", "#ffffff", "#fecc28"],
   ["PIES", "BAKED DAILY", "#a02131", "#fff6d6", "#ffd689"],
   ["FIX PCs", "WE COME TO YOU", "#060a09", "#4dff68", "#ffffff"],
   ["PIZZA", "TWO FOR ONE", "#f7efd7", "#c31322", "#138348"],
-  ["OPEN", "", "#281331", "#ff579f", "#55ebff"],
+  ["قهوة", "طازجة", "#281331", "#ff579f", "#55ebff"],
   ["BICIS", "TALLER", "#ff7e21", "#12111b", "#ffefbd"],
   ["CAFÉ", "DO BAIRRO", "#174f36", "#ffebaa", "#fff9de"],
-  ["GUITAR", "LESSONS", "#643892", "#ffffff", "#ffcc0d"],
+  ["چای", "تازه", "#643892", "#ffffff", "#ffcc0d"],
   ["MOTEL", "VACANCY", "#126a91", "#fffbdc", "#ffd56e"],
   ["MOW", "LAWNS • HEDGES", "#e8ff8e", "#07502d", "#267f36"],
   ["SOCKS", "3 FOR $5", "#ff3e79", "#ffffff", "#230e31"],
-  ["DISCO", "FRI 9PM", "#230e48", "#ffed59", "#ff6ea8"],
+  ["ДИСКО", "ПТ 21:00", "#230e48", "#ffed59", "#ff6ea8"],
   ["MANGO", "JUICE", "#ffb827", "#402500", "#226a32"],
   ["RADIO", "FM 00.0", "#031929", "#61e9fe", "#f9fcfc"],
   ["TOOLS", "BUY + SELL", "#ffec4a", "#101011", "#e23e12"],
@@ -35,6 +35,8 @@ type Brush = CanvasRenderingContext2D;
 function lettering(c: Brush, text: string, font: string, color: string, x: number, y: number, w: number, h: number) {
   c.save();
   c.font = font;
+  c.direction = /[\u0600-\u06ff]/u.test(text) ? "rtl" : "ltr";
+  c.textAlign = "left";
   const bounds = c.measureText(text);
   const width = bounds.actualBoundingBoxLeft + bounds.actualBoundingBoxRight;
   const height = bounds.actualBoundingBoxAscent + bounds.actualBoundingBoxDescent;
@@ -191,4 +193,40 @@ export function drawNeighborhood(c: Brush, format: Exclude<Format, "illustration
     case "note": return note(c, position + variation, width, height);
     case "patch": return patch(c, position + variation, width, height);
   }
+}
+
+// Leave the canvas bare between marks so the underlying land shows through.
+const trials = {
+  loops: "M5 45 Q19 11 31 37 T49 43 C61 3 14 6 19 58 S88 80 75 25 Q70 7 62 55 T96 39",
+  face: "M15 71 Q-5 23 33 13 T86 27 M33 34 l-2 9 M61 31 l2 12 M24 56 Q45 81 69 54 M77 68 L91 85",
+  swatches: "M8 16 l32 2 -28 8 23 1 M52 10 l-6 29 14 -24 -3 20 M19 52 l53 -9 -45 20 56 -8 M65 67 l19 14",
+};
+
+export function drawTrial(c: Brush, trial: string, seed: number) {
+  const { width, height } = c.canvas;
+  const colors = ["#ffe25a", "#ff849d", "#70ffd3", "#ffffff", "#b7a2ff", "#ff9948"];
+  const ink = colors[seed % colors.length];
+  const accent = colors[(seed + 2) % colors.length];
+  const doodle = trial === "loops" || trial === "face" || trial === "swatches";
+  if (!doodle) {
+    lettering(c, trial, fonts[seed % fonts.length], ink, width * 0.06, height * 0.09,
+      width * 0.83, height * (0.33 + seed % 3 * 0.06));
+  }
+  c.scale(width / 100, height / 100);
+  c.lineCap = "round";
+  c.lineJoin = "round";
+  c.lineWidth = 4 + seed % 5;
+  c.strokeStyle = doodle ? ink : accent;
+  const scribbles = [
+    "M8 66 L78 58 27 70 59 67",
+    "M28 64 q8 -13 15 0 t15 0 t15 0",
+    "M15 60 l-1 3 M34 59 l1 4 M11 71 q13 12 25 -2",
+    "M66 73 C36 56 59 51 66 62 C78 43 91 64 66 73",
+  ];
+  c.stroke(new Path2D(doodle ? trials[trial] : scribbles[seed % scribbles.length]));
+  c.fillStyle = accent;
+  for (let i = 0; i < 7; i++) {
+    c.fillRect((seed * 13 + 17 * i) % 95, 58 + (seed + i * i) % 38, 4 + i % 3, 5);
+  }
+  return doodle ? "Brush test" : trial;
 }

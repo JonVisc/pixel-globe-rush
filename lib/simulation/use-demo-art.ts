@@ -4,7 +4,7 @@ import type { Illustration } from "@/lib/artwork/raster";
 import { createCanvasContext } from "@/lib/canvas";
 import { COLUMNS } from "@/lib/pixel-grid";
 import type { PaintedPixels } from "@/lib/pixel-paint";
-import { placeArtwork } from "@/lib/simulation/locations";
+import { placeArtwork, visibleDemoSites } from "@/lib/simulation/locations";
 import { artistState, miniatureState } from "@/lib/simulation/schedule";
 
 export type DemoTile = {
@@ -55,16 +55,19 @@ export function useDemoArt(eligible: Uint8Array | null | undefined, enabled: boo
     const sites = placeArtwork(eligible);
     if (sites.length < 2) return;
     const miniatureCount = sites.filter(({ format }) => format === "miniature").length;
+    const visible = visibleDemoSites(sites);
     const motion = window.matchMedia("(prefers-reduced-motion: reduce)");
     const cache = new Map<number, DemoTile>();
     function update() {
       if (cache.size && (document.hidden || frozen.current)) return;
       const seconds = Math.floor(Date.now() / 1000);
       const next: DemoTile[] = [];
-      for (const [slot, site] of sites.entries()) {
-        const { id, progress, drawing } = site.format === "miniature"
+      for (const [slot, site] of visible) {
+        const { id, progress: phase, drawing } = site.format === "miniature"
           ? miniatureState(site.position, miniatureCount, seconds)
           : artistState(slot, sites.length - miniatureCount, seconds);
+        // Brush experiments stop short of the last strokes until the next cycle.
+        const progress = site.trial ? phase * (0.72 + (id % 5) * 0.05) : phase;
         let tile = cache.get(slot);
         if (!tile || tile.art.id !== id || tile.progress !== progress) {
           const art = tile?.art.id === id ? tile.art : rasterize(id, site);

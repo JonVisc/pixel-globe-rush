@@ -30,7 +30,7 @@ Run `pnpm exec playwright install chromium` once, then `pnpm run test:browser` f
 
 ## Explore
 
-**Demo artists** toggles fictional bordered ads, hand-drawn sketches, personal notes, clusters of small signs and vector illustrations on the globe and map. The original 60 sites start a piece every 20 seconds. Another 36 miniature scenes, patterns and doodles start one every 16 seconds. Across both groups, 78 are complete, 12 are paused and six are drawing. Selecting a pixel freezes the scene, and reduced motion shows a still frame. Choose **Start painting** on a demo piece to replace it with your own work. Demos disappear in Paint Mode and shared purchase views. They never create draft records, claims, payments, or inventory changes.
+**Demo artists** toggles fictional bordered ads, hand-drawn sketches, personal notes, clusters of small signs and vector illustrations on the globe and map. The globe and map show 20 regular pieces and 12 miniatures from the 96 simulated sites. Most visible pieces are unfinished brush tests, doodles or local-language messages. Selecting a pixel freezes the scene, and reduced motion shows a still frame. Choose **Start painting** on a demo piece to replace it with your own work. Demos disappear in Paint Mode and shared purchase views. They never create draft records, claims, payments, or inventory changes.
 
 The 25 vector designs in `lib/artwork/designs.ts` combine with eight palettes and five poses in `lib/artwork/catalog.ts`. Run `node --import tsx scripts/export-demo-art.ts /tmp/my-art-gallery` with a new folder name to export all 1,000 SVGs and a browsable `index.html`. Adjust timing and site placement in `lib/simulation/`.
 

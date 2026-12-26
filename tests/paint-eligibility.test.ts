@@ -5,7 +5,7 @@ import { createPaintEligibility } from "@/lib/paint-eligibility";
 import { coordinateToCell, COLUMNS, ROWS } from "@/lib/pixel-grid";
 import { loadServerPaintEligibility } from "@/lib/server-paint-eligibility";
 import { atlanticWordmark } from "@/lib/atlantic-wordmark";
-import { placeArtwork } from "@/lib/simulation/locations";
+import { placeArtwork, visibleDemoSites } from "@/lib/simulation/locations";
 
 function point(column: number, row: number): [number, number] {
   return [column / COLUMNS * 360 - 180, Math.asin(1 - 2 * row / ROWS) * 180 / Math.PI];
@@ -73,6 +73,14 @@ test("all demo canvases fit on purchasable cells without overlapping", async () 
   const eligible = await loadServerPaintEligibility();
   const sites = placeArtwork(eligible);
   assert.equal(sites.length, 96);
+  const visible = visibleDemoSites(sites).map(([, site]) => site);
+  assert.equal(visible.length, 32);
+  const trials = visible.filter((site) => site.trial);
+  assert.ok(trials.length > visible.length / 2);
+  assert.ok(trials.some((site) => site.trial === "你好"));
+  assert.ok(trials.every((site) => site.format !== "illustration"));
+  assert.equal(visible.filter((site) => site.format === "miniature").length, 12);
+  assert.deepEqual(new Set(visible.map((site) => site.format)), new Set(sites.map((site) => site.format)));
   assert.deepEqual(new Set(sites.map(({ format }) => format)), new Set(["sign", "patch", "note", "sketch", "illustration", "miniature"]));
   assert.ok(sites.filter(({ format }) => format === "illustration").length < sites.length / 3);
   const occupied = new Uint8Array(eligible.length);
