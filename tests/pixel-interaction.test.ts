@@ -47,3 +47,15 @@ test("resuming from a manual view starts without a jump", () => {
   assert.ok(Math.abs(orbit(0).lat - 70) < 1e-6);
   assert.ok(Math.abs(orbit(0).lng + 80) < 1e-6);
 });
+
+test("the tour holds the logo for three seconds each lap and visits Antarctica and southern Africa", () => {
+  const orbit = idleGlobeOrbit({ lat: 28, lng: -43 });
+  for (const start of [0, TOUR_SECONDS]) {
+    assert.deepEqual(orbit(start + 3), orbit(0));
+    assert.notDeepEqual(orbit(start + 3.1), orbit(0));
+  }
+  const points = Array.from({ length: TOUR_SECONDS * 10 }, (_, i) => orbit(i / 10));
+  assert.ok(points.some(({ lat, lng }) => lat < -68 && lng < -60));
+  assert.ok(points.some(({ lat, lng }) => lat < -20 && lng > 15 && lng < 28));
+  assert.ok(points.every(({ lat, lng }) => Math.abs(lng) < 165 || lat < 58));
+});
